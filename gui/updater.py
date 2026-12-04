@@ -110,6 +110,35 @@ def parse_version_tuple(tag: str) -> tuple[int, ...]:
     return tuple(int(n) for n in nums)
 
 
+def _parse_app_version_from_source(source_text: str) -> str:
+    """gui/__init__.py kaynağından APP_VERSION değerini ayıklar."""
+    match = re.search(r'^\s*APP_VERSION\s*=\s*["\']([^"\']+)["\']', source_text or "", re.MULTILINE)
+    return match.group(1).strip() if match else ""
+
+
+def _fetch_remote_app_version(
+    repo: str,
+    ref: str,
+    timeout: int = 8,
+    opener=None,
+) -> str:
+    """GitHub ham içeriğinden hedef dalın APP_VERSION numarasını okur."""
+    if not repo or not ref:
+        return ""
+    raw_url = f"https://raw.githubusercontent.com/{repo}/{ref}/gui/__init__.py"
+    req = urllib.request.Request(
+        raw_url,
+        headers={"User-Agent": f"yt-dlp-gui/{APP_VERSION}"},
+    )
+    try:
+        open_fn = opener or urllib.request.urlopen
+        with open_fn(req, timeout=timeout) as resp:
+            text = resp.read().decode("utf-8", errors="ignore")
+        return _parse_app_version_from_source(text)
+    except Exception:
+        return ""
+
+
 def get_current_app_version() -> str:
     """Mevcut GUI ve yt-dlp sürüm bilgisini okunabilir biçimde döndürür."""
     return f"GUI {APP_VERSION} (yt-dlp {_get_yt_dlp_version()})"
@@ -238,9 +267,9 @@ def check_for_updates(
 
     has_update = latest_tuple > current_tuple
     if has_update:
-        msg = "Güncelleme var"
+        msg = f"Güncelleme var (Mevcut: {current_cmp} → Yeni: {tag})"
     else:
-        msg = "Programınız Güncel"
+        msg = f"Programınız Güncel (Sürüm {current_cmp})"
 
     return UpdateCheckResult(
         has_update=has_update,
@@ -351,26 +380,35 @@ def check_git_updates(repo_root: Path | None = None, repo: str = FORK_REPO) -> U
     except ValueError:
         behind_count = 0
 
+    current_ver = APP_VERSION
     if behind_count > 0:
+        remote_ver = ""
+        try:
+            ver_res = _run_git(["show", f"{remote_ref}:gui/__init__.py"], root)
+            if ver_res.returncode == 0:
+                remote_ver = _parse_app_version_from_source(ver_res.stdout)
+        except Exception:
+            pass
+        latest_display = remote_ver or remote_hash
         return UpdateCheckResult(
             has_update=True,
-            current_version=local_hash,
-            latest_version=remote_hash,
+            current_version=current_ver,
+            latest_version=latest_display,
             release_url=release_url,
             download_url="",
             notes="",
-            status_message="Güncelleme var",
+            status_message=f"Güncelleme var (Mevcut: {current_ver} → Yeni: {latest_display})",
             source_type="git",
         )
 
     return UpdateCheckResult(
         has_update=False,
-        current_version=local_hash,
-        latest_version=remote_hash,
+        current_version=current_ver,
+        latest_version=current_ver,
         release_url=release_url,
         download_url="",
         notes="",
-        status_message="Programınız Güncel",
+        status_message=f"Programınız Güncel (Sürüm {current_ver})",
         source_type="git",
     )
 
@@ -636,19 +674,33 @@ def check_fork_branch_updates(
             source_type="zip",
         )
 
-    short_local = local_sha[:7] if local_sha else "bilinmiyor"
     short_remote = remote_sha[:7]
     has_update = bool(remote_sha and remote_sha != local_sha)
+    current_ver = APP_VERSION
 
     if has_update:
-        msg = "Güncelleme var"
+        remote_ver = _fetch_remote_app_version(
+            target_repo,
+            remote_sha,
+            timeout=timeout,
+            opener=opener,
+        )
+        if not remote_ver:
+            commit_obj = payload.get("commit") if isinstance(payload.get("commit"), dict) else {}
+            commit_msg = str(commit_obj.get("message") or "")
+            m = re.search(r"\bv(\d+\.\d+\.\d+)\b", commit_msg)
+            if m:
+                remote_ver = m.group(1)
+        latest_display = remote_ver or short_remote
+        msg = f"Güncelleme var (Mevcut: {current_ver} → Yeni: {latest_display})"
     else:
-        msg = "Programınız Güncel"
+        latest_display = current_ver
+        msg = f"Programınız Güncel (Sürüm {current_ver})"
 
     return UpdateCheckResult(
         has_update=has_update,
-        current_version=short_local,
-        latest_version=short_remote,
+        current_version=current_ver,
+        latest_version=latest_display,
         release_url=repo_url,
         download_url=archive_url,
         notes=remote_sha,

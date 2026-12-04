@@ -19,6 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from gui import APP_VERSION  # noqa: E402
 from gui.backend import (  # noqa: E402
     DownloadRequest,
     build_quality_label,
@@ -323,7 +324,19 @@ class BackendTests(unittest.TestCase):
         self.assertTrue(opts["continuedl"])
         self.assertEqual(opts["playlist_items"], "1-5")
         self.assertIn("%(playlist_title,title).80s", opts["outtmpl"])
-        self.assertIn("%(playlist_index)02d", opts["outtmpl"])
+        self.assertIn("%(playlist_index&{:02d} - |)s", opts["outtmpl"])
+
+        from yt_dlp import YoutubeDL
+
+        ydl = YoutubeDL(opts)
+        pl_name = ydl.prepare_filename(
+            {"playlist_title": "Benim Listem", "playlist_index": 3, "title": "Üçüncü", "id": "id3", "ext": "mp4"}
+        )
+        single_name = ydl.prepare_filename(
+            {"title": "Tekil Video", "id": "id1", "ext": "mp4"}
+        )
+        self.assertIn("03 - Üçüncü", pl_name)
+        self.assertNotIn("NA", Path(single_name).name)
         self.assertTrue(opts["writesubtitles"])
         self.assertTrue(opts["writeautomaticsub"])
         self.assertEqual(opts["subtitleslangs"], ["tr", "en"])
@@ -684,7 +697,9 @@ class UpdaterTests(unittest.TestCase):
         res = check_for_updates(opener=_fake_ok)
         self.assertTrue(res.has_update)
         self.assertEqual(res.latest_version, "gui-v9.9.9")
-        self.assertEqual(res.status_message, "Güncelleme var")
+        self.assertIn("Güncelleme var", res.status_message)
+        self.assertIn(APP_VERSION, res.status_message)
+        self.assertIn("gui-v9.9.9", res.status_message)
 
     def test_download_release_binary_with_progress(self) -> None:
         data = b"A" * 1024
@@ -775,6 +790,8 @@ class UpdaterTests(unittest.TestCase):
                     return subprocess.CompletedProcess(args, 0, stdout="3\n", stderr="")
                 if args == ["pull", "--ff-only", "origin", "master"]:
                     return subprocess.CompletedProcess(args, 0, stdout="Updating 1111111..2222222\n", stderr="")
+                if args == ["show", "origin/master:gui/__init__.py"]:
+                    return subprocess.CompletedProcess(args, 0, stdout='APP_VERSION = "9.9.9"\n', stderr="")
                 raise AssertionError(f"Unexpected git args: {args}")
 
             with mock.patch("gui.updater.shutil.which", return_value="/usr/bin/git"), mock.patch(
@@ -783,7 +800,9 @@ class UpdaterTests(unittest.TestCase):
                 chk = check_git_updates(repo_root=root)
                 self.assertTrue(chk.has_update)
                 self.assertEqual(chk.source_type, "git")
-                self.assertEqual(chk.status_message, "Güncelleme var")
+                self.assertIn("Güncelleme var", chk.status_message)
+                self.assertIn(APP_VERSION, chk.status_message)
+                self.assertIn("9.9.9", chk.status_message)
 
                 applied = apply_git_update(repo_root=root)
                 self.assertTrue(applied.success)
@@ -811,21 +830,29 @@ class UpdaterTests(unittest.TestCase):
                 repo_root=root,
             )
 
+            def _fake_branch_opener(req, timeout=10):
+                if "raw.githubusercontent.com" in req.full_url:
+                    return _FakeResp(b'APP_VERSION = "9.9.9"\n')
+                return _FakeResp(json.dumps({"sha": "bbbb2222"}).encode("utf-8"))
+
             res_new = check_fork_branch_updates(
                 repo_root=root,
-                opener=lambda req, timeout=10: _FakeResp(json.dumps({"sha": "bbbb2222"}).encode("utf-8")),
+                opener=_fake_branch_opener,
             )
             self.assertTrue(res_new.has_update)
             self.assertEqual(res_new.source_type, "zip")
             self.assertEqual(res_new.notes, "bbbb2222")
-            self.assertEqual(res_new.status_message, "Güncelleme var")
+            self.assertIn("Güncelleme var", res_new.status_message)
+            self.assertIn(APP_VERSION, res_new.status_message)
+            self.assertIn("9.9.9", res_new.status_message)
 
             res_same = check_fork_branch_updates(
                 repo_root=root,
                 opener=lambda req, timeout=10: _FakeResp(json.dumps({"sha": "aaaa1111"}).encode("utf-8")),
             )
             self.assertFalse(res_same.has_update)
-            self.assertEqual(res_same.status_message, "Programınız Güncel")
+            self.assertIn("Programınız Güncel", res_same.status_message)
+            self.assertIn(APP_VERSION, res_same.status_message)
 
     def test_apply_zip_source_update_preserves_config(self) -> None:
         buf = io.BytesIO()

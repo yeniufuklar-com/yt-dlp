@@ -1783,11 +1783,13 @@ class YtDlpGuiApp:
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _start_binary_update(self, download_url: str) -> None:
+    def _start_binary_update(self, download_url: str, version_info: str = "") -> None:
         self._set_busy(True, indeterminate=True)
         self.var_progress.set(0.0)
         self.var_metrics.set("")
-        self._set_status("Yeni sürüm indiriliyor...")
+        self._set_status(
+            f"Yeni sürüm indiriliyor ({version_info})..." if version_info else "Yeni sürüm indiriliyor..."
+        )
         self._append_log(f"Güncelleme indiriliyor: {download_url}")
 
         def _progress(pct: float, downloaded: int, total: int) -> None:
@@ -1799,10 +1801,12 @@ class YtDlpGuiApp:
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _start_git_update(self) -> None:
+    def _start_git_update(self, version_info: str = "") -> None:
         self._set_busy(True, indeterminate=True)
         self.var_metrics.set("")
-        self._set_status("Güncelleme indiriliyor...")
+        self._set_status(
+            f"Güncelleme indiriliyor ({version_info})..." if version_info else "Güncelleme indiriliyor..."
+        )
         self._append_log("Güncelleme indiriliyor (git pull --ff-only)...")
 
         def _worker() -> None:
@@ -1811,11 +1815,13 @@ class YtDlpGuiApp:
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _start_zip_update(self, download_url: str, new_commit: str) -> None:
+    def _start_zip_update(self, download_url: str, new_commit: str, version_info: str = "") -> None:
         self._set_busy(True, indeterminate=True)
         self.var_progress.set(0.0)
         self.var_metrics.set("")
-        self._set_status("Yeni sürüm indiriliyor...")
+        self._set_status(
+            f"Yeni sürüm indiriliyor ({version_info})..." if version_info else "Yeni sürüm indiriliyor..."
+        )
         self._append_log(f"Güncelleme arşivi indiriliyor: {download_url}")
 
         def _progress(pct: float, downloaded: int, total: int) -> None:
@@ -1836,40 +1842,46 @@ class YtDlpGuiApp:
             messagebox.showinfo("Güncelleme Kontrolü", result.status_message, parent=self.root)
             return
 
+        version_info = (
+            f"{result.current_version} → {result.latest_version}"
+            if (result.current_version and result.latest_version)
+            else ""
+        )
+
         if result.source_type == "git":
             answer = messagebox.askyesno(
                 "Güncelleme Var",
-                "Güncelleme var.\n\nProgramı şimdi otomatik olarak güncellemek ister misiniz?",
+                f"{result.status_message}\n\nProgramı şimdi otomatik olarak güncellemek ister misiniz?",
                 parent=self.root,
             )
             if answer:
-                self._start_git_update()
+                self._start_git_update(version_info=version_info)
             return
 
         if result.source_type == "zip":
             answer = messagebox.askyesno(
                 "Güncelleme Var",
-                "Güncelleme var.\n\nProgramı şimdi otomatik olarak güncellemek ister misiniz?",
+                f"{result.status_message}\n\nProgramı şimdi otomatik olarak güncellemek ister misiniz?",
                 parent=self.root,
             )
             if answer:
-                self._start_zip_update(result.download_url, result.notes)
+                self._start_zip_update(result.download_url, result.notes, version_info=version_info)
             return
 
         if is_frozen_app() and result.download_url:
             answer = messagebox.askyesno(
                 "Güncelleme Var",
-                "Güncelleme var.\n\nProgramı şimdi otomatik olarak güncellemek ister misiniz?",
+                f"{result.status_message}\n\nProgramı şimdi otomatik olarak güncellemek ister misiniz?",
                 parent=self.root,
             )
             if answer:
-                self._start_binary_update(result.download_url)
+                self._start_binary_update(result.download_url, version_info=version_info)
             return
 
         target = result.download_url or result.release_url
         answer = messagebox.askyesno(
             "Güncelleme Var",
-            "Güncelleme var.\n\nİndirme sayfasını tarayıcıda açmak ister misiniz?",
+            f"{result.status_message}\n\nİndirme sayfasını tarayıcıda açmak ister misiniz?",
             parent=self.root,
         )
         if answer and target:

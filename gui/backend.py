@@ -399,7 +399,7 @@ def build_ydl_options(
         outtmpl = str(
             Path(req.output_dir)
             / "%(playlist_title,title).80s"
-            / "%(playlist_index)02d - %(title).80s [%(id)s].%(ext)s"
+            / "%(playlist_index&{:02d} - |)s%(title).80s [%(id)s].%(ext)s"
         )
     else:
         outtmpl = str(Path(req.output_dir) / "%(title).80s" / "%(title).80s [%(id)s].%(ext)s")

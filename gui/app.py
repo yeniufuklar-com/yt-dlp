@@ -89,7 +89,7 @@ VIDEO_QUALITY_LABELS: list[tuple[str, str]] = [
 ]
 
 VIDEO_FORMAT_LABELS: list[tuple[str, str]] = [
-    ("mp4", "MP4 (Önerilen)"),
+    ("mp4", "MP4 (H.264 · Önerilen)"),
     ("mkv", "MKV (Kayıpsız Kapsayıcı)"),
     ("webm", "WEBM"),
     ("original", "Orijinal (Otomatik)"),

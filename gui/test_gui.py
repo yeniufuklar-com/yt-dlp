@@ -140,6 +140,36 @@ class BackendTests(unittest.TestCase):
         self.assertNotIn("merge_output_format", opts_no_ff)
         self.assertEqual(opts_no_ff["format"], "b[ext=mp4]/b")
 
+    def test_mp4_prefers_h264_and_aac_over_av1_and_opus(self) -> None:
+        from yt_dlp import YoutubeDL
+
+        req = DownloadRequest(
+            url="https://example.com/v",
+            output_dir="/tmp",
+            mode="video",
+            video_quality="best",
+            video_format="mp4",
+            ffmpeg_location="/usr/bin/ffmpeg",
+        )
+        opts = build_ydl_options(req)
+        self.assertEqual(opts["format_sort"][0], "vcodec:h264")
+        self.assertIn("acodec:aac", opts["format_sort"])
+
+        formats = [
+            {"format_id": "251", "ext": "webm", "vcodec": "none", "acodec": "opus", "abr": 160, "url": "http://x/251"},
+            {"format_id": "140", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 128, "url": "http://x/140"},
+            {"format_id": "137", "ext": "mp4", "vcodec": "avc1.640028", "acodec": "none", "height": 1080, "fps": 30, "url": "http://x/137"},
+            {"format_id": "248", "ext": "webm", "vcodec": "vp9", "acodec": "none", "height": 1080, "fps": 30, "url": "http://x/248"},
+            {"format_id": "399", "ext": "mp4", "vcodec": "av01.0.08M.08", "acodec": "none", "height": 1080, "fps": 30, "url": "http://x/399"},
+            {"format_id": "401", "ext": "mp4", "vcodec": "av01.0.12M.08", "acodec": "none", "height": 2160, "fps": 30, "url": "http://x/401"},
+        ]
+        ydl = YoutubeDL(opts)
+        info = {"id": "test", "title": "t", "formats": [dict(f) for f in formats]}
+        ydl.sort_formats(info)
+        selected = list(ydl.build_format_selector(opts["format"])({"formats": info["formats"]}))
+        chosen = selected[0]["requested_formats"]
+        self.assertEqual([f["format_id"] for f in chosen], ["137", "140"])
+
     def test_build_ydl_options_audio_modes(self) -> None:
         req_mp3 = DownloadRequest(
             url="https://example.com/a",

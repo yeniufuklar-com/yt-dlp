@@ -31,6 +31,7 @@ from yt_dlp.utils import DownloadCancelled, download_range_func  # noqa: E402
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 STANDARD_HEIGHTS = [2160, 1440, 1080, 720, 480, 360]
+MP4_COMPAT_FORMAT_SORT = ["vcodec:h264", "lang", "quality", "res", "fps", "hdr:12", "acodec:aac"]
 
 
 class UserCancelledError(DownloadCancelled):
@@ -247,6 +248,8 @@ def _build_video_format_selector(quality: str, video_format: str, has_ffmpeg: bo
 
     if video_format == "mp4":
         return (
+            f"bv*{h_filter}[vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a][ext=m4a]/"
+            f"bv*{h_filter}[vcodec^=avc1]+ba[acodec^=mp4a]/"
             f"bv*{h_filter}[ext=mp4]+ba[ext=m4a]/"
             f"bv*{h_filter}+ba/"
             f"b{h_filter}[ext=mp4]/"
@@ -467,6 +470,8 @@ def build_ydl_options(
     else:
         video_fmt = req.video_format if req.video_format in ("mp4", "mkv", "webm", "original") else "mp4"
         opts["format"] = _build_video_format_selector(req.video_quality, video_fmt, has_ffmpeg)
+        if video_fmt == "mp4":
+            opts["format_sort"] = list(MP4_COMPAT_FORMAT_SORT)
         if has_ffmpeg and video_fmt in ("mp4", "mkv", "webm"):
             opts["merge_output_format"] = video_fmt
             postprocessors.append({

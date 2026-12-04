@@ -538,6 +538,53 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(info.audio_tracks[1].label, "Türkçe (tr)")
         self.assertIn("Ses dilleri (3):", info.formats_summary)
 
+    def test_extract_subtitle_tracks_manual_auto_sorting_and_filtering(self) -> None:
+        fake_info = {
+            "title": "Altyazılı Video",
+            "uploader": "Kanal",
+            "duration": 240,
+            "formats": [
+                {"ext": "mp4", "height": 1080, "vcodec": "avc1.640028", "acodec": "mp4a.40.2"},
+            ],
+            "subtitles": {
+                "de": [{"ext": "vtt", "name": "German"}],
+                "tr": [{"ext": "vtt", "name": "Turkish"}],
+                "live_chat": [{"ext": "json"}],
+            },
+            "automatic_captions": {
+                "tr": [{"ext": "vtt", "name": "Turkish"}],
+                "fr": [{"ext": "vtt", "name": "French"}],
+                "en-orig": [{"ext": "vtt", "name": "English (Original)"}],
+                "live_chat": [{"ext": "json"}],
+            },
+        }
+
+        class _FakeYDL:
+            def __init__(self, opts):
+                self.opts = opts
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def extract_info(self, url, download=False):
+                return fake_info
+
+        with mock.patch("gui.backend.YoutubeDL", _FakeYDL):
+            info = fetch_video_info("https://example.com/sub", threading.Event())
+
+        self.assertEqual([t.code for t in info.subtitle_tracks], ["tr", "de", "en-orig", "fr"])
+        self.assertEqual([t.is_auto for t in info.subtitle_tracks], [False, False, True, True])
+        self.assertEqual(info.subtitle_tracks[0].label, "Türkçe (tr)")
+        self.assertEqual(info.subtitle_tracks[1].label, "Almanca (de)")
+        self.assertTrue(info.subtitle_tracks[2].is_original)
+        self.assertIn("Oto (Orijinal)", info.subtitle_tracks[2].label)
+        self.assertIn("Oto", info.subtitle_tracks[3].label)
+        self.assertNotIn("Orijinal", info.subtitle_tracks[3].label)
+        self.assertIn("Altyazı: 2 manuel, 2 oto", info.formats_summary)
+
     def test_build_ydl_options_dubbed_single_and_multi_audio(self) -> None:
         from yt_dlp import YoutubeDL
 

@@ -20,6 +20,7 @@ from gui.backend import (
     AudioTrack,
     DownloadRequest,
     PlaylistItem,
+    SubtitleTrack,
     UserCancelledError,
     VideoInfo,
     compute_archive_path,
@@ -273,6 +274,10 @@ class YtDlpGuiApp:
         self._audio_picker_win: tk.Toplevel | None = None
         self._audio_picker_vars: dict[str, tk.BooleanVar] = {}
         self._audio_picker_count_var: tk.StringVar | None = None
+        self._selected_multi_sub_langs: list[str] = []
+        self._sub_picker_win: tk.Toplevel | None = None
+        self._sub_picker_vars: dict[str, tk.BooleanVar] = {}
+        self._sub_picker_count_var: tk.StringVar | None = None
         self._download_queue: collections.deque[dict[str, Any]] = collections.deque()
         self._history_entries: list[HistoryEntry] = load_history()
 
@@ -523,8 +528,6 @@ class YtDlpGuiApp:
         # Ek Seçenekler değişkenleri
         self.var_download_playlist = tk.BooleanVar(value=self.config.download_playlist)
         self.var_playlist_items = tk.StringVar(value="")
-        self.var_download_subs = tk.BooleanVar(value=self.config.download_subs)
-        self.var_sub_langs = tk.StringVar(value=self.config.sub_langs)
         self.var_embed_subs = tk.BooleanVar(value=self.config.embed_subs)
         self.var_time_start = tk.StringVar(value="")
         self.var_time_end = tk.StringVar(value="")
@@ -533,23 +536,25 @@ class YtDlpGuiApp:
         self.var_browser_label = tk.StringVar()
         self.var_audio_lang_label = tk.StringVar(value="Orijinal / Varsayılan")
         self.var_audio_lang_hint = tk.StringVar(value="")
+        self.var_sub_lang_label = tk.StringVar(value="Kapalı (İndirme)")
+        self.var_sub_lang_hint = tk.StringVar(value="")
 
         self._quality_label_to_key: dict[str, str] = {}
         self._format_label_to_key: dict[str, str] = {}
         self._audio_lang_label_to_key: dict[str, str] = {"Orijinal / Varsayılan": "auto"}
         self._selected_audio_lang_key: str = "auto"
+        self._sub_lang_label_to_key: dict[str, str] = {"Kapalı (İndirme)": "none"}
+        self._selected_sub_lang_key: str = "none"
         self._browser_label_to_key = {lbl: key for key, lbl in BROWSER_COOKIE_LABELS}
 
         for tracked_var in (
             self.var_url,
             self.var_output_dir,
             self.var_playlist_items,
-            self.var_sub_langs,
             self.var_time_start,
             self.var_time_end,
             self.var_mode,
             self.var_download_playlist,
-            self.var_download_subs,
             self.var_embed_subs,
             self.var_embed_metadata,
             self.var_sponsorblock,
@@ -557,6 +562,7 @@ class YtDlpGuiApp:
             self.var_quality_label,
             self.var_format_label,
             self.var_audio_lang_label,
+            self.var_sub_lang_label,
         ):
             tracked_var.trace_add("write", self._mark_download_inputs_changed)
 
@@ -757,7 +763,7 @@ class YtDlpGuiApp:
         )
         audio_lang_row = ttk.Frame(settings_card, style="Card.TFrame")
         audio_lang_row.grid(row=3, column=1, columnspan=2, sticky="ew", pady=(0, 6))
-        audio_lang_row.columnconfigure(0, weight=1)
+        audio_lang_row.columnconfigure(2, weight=1)
 
         self.combo_audio_lang = ttk.Combobox(
             audio_lang_row,
@@ -783,14 +789,53 @@ class YtDlpGuiApp:
         )
         self.lbl_audio_lang_hint.grid(row=0, column=2, sticky="w", padx=(10, 0))
 
+        ttk.Label(settings_card, text="Altyazı:", style="Card.TLabel").grid(
+            row=4, column=0, sticky="w", padx=(0, 10), pady=(0, 6)
+        )
+        sub_lang_row = ttk.Frame(settings_card, style="Card.TFrame")
+        sub_lang_row.grid(row=4, column=1, columnspan=2, sticky="ew", pady=(0, 6))
+        sub_lang_row.columnconfigure(3, weight=1)
+
+        self.combo_sub_lang = ttk.Combobox(
+            sub_lang_row,
+            textvariable=self.var_sub_lang_label,
+            state="readonly",
+            width=30,
+        )
+        self.combo_sub_lang.grid(row=0, column=0, sticky="w")
+        self.combo_sub_lang.bind("<<ComboboxSelected>>", self._on_sub_lang_selected)
+
+        self.btn_sub_lang_picker = ttk.Button(
+            sub_lang_row,
+            text="Çoklu Dil Seç ▾",
+            style="Secondary.TButton",
+            command=self._on_open_sub_lang_picker,
+        )
+
+        self.chk_embed_subs = ttk.Checkbutton(
+            sub_lang_row,
+            text="Videoya göm",
+            variable=self.var_embed_subs,
+            style="Card.TCheckbutton",
+        )
+        self.chk_embed_subs.grid(row=0, column=2, sticky="w", padx=(10, 0))
+
+        self.lbl_sub_lang_hint = ttk.Label(
+            sub_lang_row,
+            textvariable=self.var_sub_lang_hint,
+            style="SmallCard.TLabel",
+            foreground=ACCENT_BLUE,
+        )
+        self.lbl_sub_lang_hint.grid(row=0, column=3, sticky="w", padx=(10, 0))
+
         ttk.Label(settings_card, text="Klasör:", style="Card.TLabel").grid(
-            row=4, column=0, sticky="w", padx=(0, 10)
+            row=5, column=0, sticky="w", padx=(0, 10)
         )
         self.entry_dir = ttk.Entry(settings_card, textvariable=self.var_output_dir)
-        self.entry_dir.grid(row=4, column=1, sticky="ew", padx=(0, 6))
+        self.entry_dir.grid(row=5, column=1, sticky="ew", padx=(0, 6))
 
         dir_btns = ttk.Frame(settings_card, style="Card.TFrame")
-        dir_btns.grid(row=4, column=2, sticky="e")
+        dir_btns.grid(row=5, column=2, sticky="e")
 
         self.btn_browse = ttk.Button(
             dir_btns, text="Gözat...", style="Secondary.TButton", command=self._on_browse_dir
@@ -806,7 +851,7 @@ class YtDlpGuiApp:
         adv_bar.grid(row=2, column=0, sticky="ew", pady=(0, 4))
         self.btn_toggle_advanced = ttk.Button(
             adv_bar,
-            text="▸ Ek Seçenekler (Liste, Altyazı, Kesit, SponsorBlock, Çerez)",
+            text="▸ Ek Seçenekler (Liste, Kesit, SponsorBlock, Çerez)",
             style="Link.TButton",
             command=self._on_toggle_advanced,
         )
@@ -844,40 +889,12 @@ class YtDlpGuiApp:
         )
         self.lbl_playlist_hint.pack(side="left", padx=(8, 0))
 
-        # Satır 1: Altyazı
-        self.chk_subs = ttk.Checkbutton(
-            self.advanced_card,
-            text="Altyazı indir (oto dahil)",
-            variable=self.var_download_subs,
-            style="Card.TCheckbutton",
-            command=self._refresh_advanced_controls,
-        )
-        self.chk_subs.grid(row=1, column=0, sticky="w", pady=(0, 6), padx=(0, 10))
-
-        subs_right = ttk.Frame(self.advanced_card, style="Card.TFrame")
-        subs_right.grid(row=1, column=1, sticky="ew", pady=(0, 6))
-        ttk.Label(subs_right, text="Dil:", style="SmallCard.TLabel").pack(side="left", padx=(0, 6))
-        self.combo_sub_langs = ttk.Combobox(
-            subs_right,
-            textvariable=self.var_sub_langs,
-            values=["tr,en", "tr", "en", "all"],
-            width=10,
-        )
-        self.combo_sub_langs.pack(side="left", padx=(0, 10))
-        self.chk_embed_subs = ttk.Checkbutton(
-            subs_right,
-            text="Videoya göm (FFmpeg)",
-            variable=self.var_embed_subs,
-            style="Card.TCheckbutton",
-        )
-        self.chk_embed_subs.pack(side="left")
-
-        # Satır 2: Zaman Aralığı (Kesit)
+        # Satır 1: Zaman Aralığı (Kesit)
         ttk.Label(self.advanced_card, text="Zaman Aralığı (Kesit):", style="SmallCard.TLabel").grid(
-            row=2, column=0, sticky="w", pady=(0, 6), padx=(0, 10)
+            row=1, column=0, sticky="w", pady=(0, 6), padx=(0, 10)
         )
         time_right = ttk.Frame(self.advanced_card, style="Card.TFrame")
-        time_right.grid(row=2, column=1, sticky="ew", pady=(0, 6))
+        time_right.grid(row=1, column=1, sticky="ew", pady=(0, 6))
         ttk.Label(time_right, text="Başlangıç:", style="SmallCard.TLabel").pack(side="left", padx=(0, 4))
         self.entry_time_start = ttk.Entry(time_right, textvariable=self.var_time_start, width=9)
         self.entry_time_start.pack(side="left", padx=(0, 10))
@@ -888,17 +905,17 @@ class YtDlpGuiApp:
             side="left", padx=(8, 0)
         )
 
-        # Satır 3: Metadata/Kapak + SponsorBlock + Çerez
+        # Satır 2: Metadata/Kapak + SponsorBlock + Çerez
         self.chk_metadata = ttk.Checkbutton(
             self.advanced_card,
             text="Kapak resmi ve metadata göm",
             variable=self.var_embed_metadata,
             style="Card.TCheckbutton",
         )
-        self.chk_metadata.grid(row=3, column=0, sticky="w", padx=(0, 10))
+        self.chk_metadata.grid(row=2, column=0, sticky="w", padx=(0, 10))
 
         extra_right = ttk.Frame(self.advanced_card, style="Card.TFrame")
-        extra_right.grid(row=3, column=1, sticky="ew")
+        extra_right.grid(row=2, column=1, sticky="ew")
         self.chk_sponsorblock = ttk.Checkbutton(
             extra_right,
             text="SponsorBlock (sponsorları kes)",
@@ -1157,6 +1174,18 @@ class YtDlpGuiApp:
             "Videodaki dillerden yalnızca seçtiklerinizi (ör. Türkçe + İngilizce) ayrı ses kanalları olarak tek videoya gömer.",
         )
         self._add_tooltip(
+            self.combo_sub_lang,
+            "Video için indirilecek altyazı dilini seçin. Manuel altyazılar üstte, otomatik (Oto) altyazılar altta listelenir; FFmpeg varsa .srt olarak kaydedilir.",
+        )
+        self._add_tooltip(
+            self.btn_sub_lang_picker,
+            "Birden fazla altyazı dilini işaret kutularıyla seçin. Seçilen diller hem .srt olarak kaydedilir hem (açıksa) videoya gömülür.",
+        )
+        self._add_tooltip(
+            self.chk_embed_subs,
+            "Altyazıları görüntünün üstüne yakmadan, oynatıcıdan açılıp kapatılabilen ayrı kanallar olarak videoya gömer; harici .srt dosyaları da klasörde saklanır.",
+        )
+        self._add_tooltip(
             self.entry_dir,
             "İndirilen her video ve oynatma listesi için bu klasör içinde kendi adında alt klasör açılır.",
         )
@@ -1164,7 +1193,7 @@ class YtDlpGuiApp:
         self._add_tooltip(self.btn_open_dir, "Seçili ana indirme klasörünü dosya yöneticisinde açar.")
         self._add_tooltip(
             self.btn_toggle_advanced,
-            "Oynatma listesi, altyazı, zaman kesiti, kapak/metadata, SponsorBlock ve tarayıcı çerezi ayarlarını açar/kapatır.",
+            "Oynatma listesi, zaman kesiti, kapak/metadata, SponsorBlock ve tarayıcı çerezi ayarlarını açar/kapatır.",
         )
         self._add_tooltip(
             self.chk_playlist,
@@ -1177,18 +1206,6 @@ class YtDlpGuiApp:
         self._add_tooltip(
             self.btn_playlist_picker,
             "Listedeki tüm videoları işaret kutularıyla görerek istediğiniz videoları tek tek seçmenizi sağlar.",
-        )
-        self._add_tooltip(
-            self.chk_subs,
-            "Belirtilen dillerdeki normal ve otomatik altyazıları indirir (FFmpeg varsa otomatik .srt formatına dönüştürülür).",
-        )
-        self._add_tooltip(
-            self.combo_sub_langs,
-            "İndirilecek altyazı dil kodları (virgülle ayrılmış: tr,en gibi). 'all' tüm dilleri indirir.",
-        )
-        self._add_tooltip(
-            self.chk_embed_subs,
-            "Altyazıları görüntünün üstüne yakmadan, oynatıcıdan açılıp kapatılabilen ayrı kanallar olarak videoya gömer; harici .srt dosyaları da klasörde saklanır.",
         )
         self._add_tooltip(self.entry_time_start, "Kesit indirme başlangıç zamanı (DD:SS veya SS:DD:SS, ör. 01:30).")
         self._add_tooltip(self.entry_time_end, "Kesit indirme bitiş zamanı (DD:SS veya SS:DD:SS, ör. 03:45).")
@@ -1231,6 +1248,7 @@ class YtDlpGuiApp:
         self.var_browser_label.set(browser_lbl)
         self._refresh_quality_and_format_options()
         self._refresh_audio_language_options()
+        self._refresh_subtitle_language_options()
         self._apply_advanced_visibility(self.config.show_advanced)
         self._refresh_advanced_controls()
         self._apply_log_visibility(self.config.show_log, resize=False)
@@ -1308,16 +1326,15 @@ class YtDlpGuiApp:
             self._close_playlist_picker()
         self._update_playlist_picker_button_label()
 
-        sub_state = "normal" if self.var_download_subs.get() else "disabled"
-        self.combo_sub_langs.configure(state=sub_state)
-        self.chk_embed_subs.configure(state=sub_state)
-
     def _reset_loaded_media_state(self) -> None:
         self._video_info = None
         self._last_fetched_url = ""
         self._selected_audio_lang_key = "auto"
         self._selected_multi_audio_langs = []
         self._close_audio_lang_picker()
+        self._selected_sub_lang_key = "none"
+        self._selected_multi_sub_langs = []
+        self._close_sub_lang_picker()
         self._playlist_entries = []
         self._playlist_selected_indices = None
         self._open_picker_after_fetch = False
@@ -1327,6 +1344,7 @@ class YtDlpGuiApp:
         self._update_playlist_picker_button_label()
         self._refresh_quality_and_format_options()
         self._refresh_audio_language_options()
+        self._refresh_subtitle_language_options()
         if not self._is_busy and self._download_btn_state == "done":
             self._set_download_button_state("ready")
 
@@ -1566,12 +1584,12 @@ class YtDlpGuiApp:
     def _apply_advanced_visibility(self, visible: bool) -> None:
         if visible:
             self.btn_toggle_advanced.configure(
-                text="▾ Ek Seçenekler (Liste, Altyazı, Kesit, SponsorBlock, Çerez)"
+                text="▾ Ek Seçenekler (Liste, Kesit, SponsorBlock, Çerez)"
             )
             self.advanced_card._outer_frame.grid(row=3, column=0, sticky="ew", pady=(0, 8))  # type: ignore[attr-defined]
         else:
             self.btn_toggle_advanced.configure(
-                text="▸ Ek Seçenekler (Liste, Altyazı, Kesit, SponsorBlock, Çerez)"
+                text="▸ Ek Seçenekler (Liste, Kesit, SponsorBlock, Çerez)"
             )
             self.advanced_card._outer_frame.grid_forget()  # type: ignore[attr-defined]
 
@@ -1579,6 +1597,7 @@ class YtDlpGuiApp:
         self.config.mode = self.var_mode.get()
         self._refresh_quality_and_format_options()
         self._refresh_audio_language_options()
+        self._refresh_subtitle_language_options()
         self._mark_download_inputs_changed()
 
     def _refresh_audio_language_options(self) -> None:
@@ -1853,6 +1872,350 @@ class YtDlpGuiApp:
         self._refresh_audio_language_options()
         self._mark_download_inputs_changed()
 
+    def _subtitle_tracks_for_ui(self) -> list[SubtitleTrack]:
+        if self._video_info and not self._video_info.is_playlist:
+            return list(self._video_info.subtitle_tracks)
+        return []
+
+    def _resolve_subtitle_request_fields(self) -> tuple[bool, str]:
+        key = (self._selected_sub_lang_key or "none").strip()
+        if not key or key == "none":
+            return (False, "")
+        tracks = self._subtitle_tracks_for_ui()
+        if key == "all_manual":
+            manual_codes = [t.code for t in tracks if not t.is_auto]
+            return (True, ",".join(manual_codes)) if manual_codes else (False, "")
+        if key == "multi":
+            return (True, ",".join(self._selected_multi_sub_langs)) if self._selected_multi_sub_langs else (False, "")
+        return (True, key)
+
+    def _refresh_subtitle_language_options(self) -> None:
+        has_single_video_info = bool(self._video_info and not self._video_info.is_playlist)
+        tracks = self._subtitle_tracks_for_ui()
+        manual_tracks = [t for t in tracks if not t.is_auto]
+
+        if has_single_video_info and not tracks:
+            pairs: list[tuple[str, str]] = [("none", "Kapalı (Altyazı bulunamadı)")]
+        elif tracks:
+            pairs = [("none", "Kapalı (İndirme)")]
+            for track in tracks:
+                pairs.append((track.code, track.label))
+            if len(manual_tracks) >= 2:
+                pairs.append(("all_manual", f"Tüm Manuel Altyazılar ({len(manual_tracks)} dil)"))
+            if self._selected_sub_lang_key == "multi" and len(self._selected_multi_sub_langs) >= 2:
+                preview_codes = ", ".join(self._selected_multi_sub_langs[:4])
+                if len(self._selected_multi_sub_langs) > 4:
+                    preview_codes += ", ..."
+                pairs.append(
+                    (
+                        "multi",
+                        f"Çoklu Altyazı ({len(self._selected_multi_sub_langs)} dil: {preview_codes})",
+                    )
+                )
+        else:
+            pairs = [
+                ("none", "Kapalı (İndirme)"),
+                ("tr", "Türkçe (tr)"),
+                ("en", "İngilizce (en)"),
+                ("tr,en", "Türkçe + İngilizce (tr, en)"),
+            ]
+
+        self._sub_lang_label_to_key = {label: key for key, label in pairs}
+        valid_keys = {key for key, _ in pairs}
+        if self._selected_sub_lang_key not in valid_keys:
+            self._selected_sub_lang_key = "none"
+            self._selected_multi_sub_langs = []
+
+        labels = [label for _, label in pairs]
+        self.combo_sub_lang["values"] = labels
+        selected_label = next(
+            (label for key, label in pairs if key == self._selected_sub_lang_key),
+            labels[0],
+        )
+        self.var_sub_lang_label.set(selected_label)
+
+        show_picker = len(tracks) > 1
+        if show_picker:
+            if not self.btn_sub_lang_picker.winfo_manager():
+                self.btn_sub_lang_picker.grid(row=0, column=1, sticky="w", padx=(8, 0))
+            self.btn_sub_lang_picker.configure(state="disabled" if self._is_busy else "normal")
+        else:
+            if self.btn_sub_lang_picker.winfo_manager():
+                self.btn_sub_lang_picker.grid_forget()
+            self._close_sub_lang_picker()
+        self._update_sub_picker_button_label()
+
+        if tracks:
+            manual_cnt = len(manual_tracks)
+            auto_cnt = len(tracks) - manual_cnt
+            if manual_cnt and auto_cnt:
+                self.var_sub_lang_hint.set(f"{manual_cnt} manuel · {auto_cnt} oto")
+            elif manual_cnt:
+                self.var_sub_lang_hint.set(f"{manual_cnt} manuel altyazı")
+            else:
+                self.var_sub_lang_hint.set(f"{auto_cnt} otomatik altyazı")
+        else:
+            self.var_sub_lang_hint.set("")
+
+        if self._is_busy or len(pairs) <= 1:
+            self.combo_sub_lang.configure(state="disabled")
+        else:
+            self.combo_sub_lang.configure(state="readonly")
+
+        embed_enabled = (
+            not self._is_busy
+            and self._selected_sub_lang_key != "none"
+            and self.var_mode.get() == "video"
+        )
+        self.chk_embed_subs.configure(state="normal" if embed_enabled else "disabled")
+
+    def _on_sub_lang_selected(self, _event: Any = None) -> None:
+        label = self.var_sub_lang_label.get()
+        key = self._sub_lang_label_to_key.get(label)
+        if key:
+            self._selected_sub_lang_key = key
+            tracks = self._subtitle_tracks_for_ui()
+            if key == "none":
+                self._selected_multi_sub_langs = []
+            elif key == "all_manual":
+                self._selected_multi_sub_langs = [t.code for t in tracks if not t.is_auto]
+            elif key != "multi":
+                self._selected_multi_sub_langs = [key]
+            self._refresh_subtitle_language_options()
+        self._mark_download_inputs_changed()
+
+    def _update_sub_picker_button_label(self) -> None:
+        tracks = self._subtitle_tracks_for_ui()
+        total = len(tracks)
+        if total > 1:
+            if self._selected_sub_lang_key == "all_manual":
+                count = sum(1 for t in tracks if not t.is_auto)
+            elif self._selected_sub_lang_key == "multi":
+                count = len(self._selected_multi_sub_langs)
+            elif self._selected_sub_lang_key not in ("", "none"):
+                count = 1
+            else:
+                count = 0
+            suffix = f" ({count}/{total})" if count > 0 else ""
+            self.btn_sub_lang_picker.configure(text=f"Çoklu Dil Seç{suffix} ▾")
+        else:
+            self.btn_sub_lang_picker.configure(text="Çoklu Dil Seç ▾")
+
+    def _on_open_sub_lang_picker(self) -> None:
+        tracks = self._subtitle_tracks_for_ui()
+        if self._is_busy or len(tracks) <= 1:
+            return
+        if self._sub_picker_win is not None and self._sub_picker_win.winfo_exists():
+            self._close_sub_lang_picker()
+            return
+        self._show_sub_lang_picker_popup()
+
+    def _close_sub_lang_picker(self) -> None:
+        win = self._sub_picker_win
+        self._sub_picker_win = None
+        self._sub_picker_vars.clear()
+        self._sub_picker_count_var = None
+        if win is not None:
+            try:
+                if win.winfo_exists():
+                    win.destroy()
+            except tk.TclError:
+                pass
+
+    def _show_sub_lang_picker_popup(self) -> None:
+        self._close_sub_lang_picker()
+        tracks = self._subtitle_tracks_for_ui()
+        if len(tracks) <= 1:
+            return
+
+        manual_tracks = [t for t in tracks if not t.is_auto]
+        if self._selected_sub_lang_key == "all_manual":
+            initial_selected = {t.code for t in manual_tracks}
+        elif self._selected_sub_lang_key == "multi":
+            initial_selected = set(self._selected_multi_sub_langs)
+        elif self._selected_sub_lang_key not in ("", "none"):
+            initial_selected = {self._selected_sub_lang_key}
+        else:
+            initial_selected = set()
+
+        win = tk.Toplevel(self.root)
+        self._sub_picker_win = win
+        win.transient(self.root)
+        win.title(f"Çoklu Altyazı Dili Seç ({len(tracks)} dil)")
+        win.configure(bg=BG_WINDOW)
+        win.minsize(440, 300)
+
+        popup_w = 480
+        popup_h = min(460, max(300, 175 + len(tracks) * 26))
+        self.btn_sub_lang_picker.update_idletasks()
+        anchor_x = self.btn_sub_lang_picker.winfo_rootx()
+        anchor_y = self.btn_sub_lang_picker.winfo_rooty() + self.btn_sub_lang_picker.winfo_height() + 4
+        screen_w = self.root.winfo_screenwidth()
+        screen_h = self.root.winfo_screenheight()
+        pos_x = max(20, min(anchor_x, screen_w - popup_w - 20))
+        pos_y = max(20, min(anchor_y, screen_h - popup_h - 40))
+        win.geometry(f"{popup_w}x{popup_h}+{pos_x}+{pos_y}")
+
+        win.columnconfigure(0, weight=1)
+        win.rowconfigure(2, weight=1)
+
+        top_bar = ttk.Frame(win, style="Card.TFrame", padding=(10, 8))
+        top_bar.grid(row=0, column=0, sticky="ew")
+        if manual_tracks:
+            ttk.Button(
+                top_bar,
+                text=f"Manuel Olanları Seç ({len(manual_tracks)})",
+                style="Secondary.TButton",
+                command=self._sub_picker_select_manual,
+            ).pack(side="left", padx=(0, 6))
+        ttk.Button(
+            top_bar,
+            text="Hepsini Kaldır",
+            style="Secondary.TButton",
+            command=self._sub_picker_deselect_all,
+        ).pack(side="left")
+
+        count_var = tk.StringVar()
+        self._sub_picker_count_var = count_var
+        ttk.Label(top_bar, textvariable=count_var, style="SmallCard.TLabel").pack(side="right")
+
+        search_bar = ttk.Frame(win, style="Card.TFrame", padding=(10, 4))
+        search_bar.grid(row=1, column=0, sticky="ew")
+        search_bar.columnconfigure(1, weight=1)
+        ttk.Label(search_bar, text="Ara:", style="SmallCard.TLabel").grid(row=0, column=0, padx=(0, 6))
+        search_var = tk.StringVar()
+        entry_search = ttk.Entry(search_bar, textvariable=search_var)
+        entry_search.grid(row=0, column=1, sticky="ew")
+
+        list_wrap = ttk.Frame(win, style="Card.TFrame", padding=(8, 4))
+        list_wrap.grid(row=2, column=0, sticky="nsew")
+        list_wrap.columnconfigure(0, weight=1)
+        list_wrap.rowconfigure(0, weight=1)
+
+        canvas = tk.Canvas(list_wrap, bg=BG_CARD, highlightthickness=0, bd=0)
+        canvas.grid(row=0, column=0, sticky="nsew")
+        vscroll = ttk.Scrollbar(list_wrap, orient="vertical", command=canvas.yview)
+        vscroll.grid(row=0, column=1, sticky="ns")
+        canvas.configure(yscrollcommand=vscroll.set)
+
+        inner = ttk.Frame(canvas, style="Card.TFrame", padding=(4, 4))
+        inner_win = canvas.create_window((0, 0), window=inner, anchor="nw")
+        inner.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(inner_win, width=e.width))
+
+        def _on_mousewheel(event: Any) -> None:
+            if not canvas.winfo_exists():
+                return
+            if getattr(event, "num", None) == 4:
+                canvas.yview_scroll(-1, "units")
+            elif getattr(event, "num", None) == 5:
+                canvas.yview_scroll(1, "units")
+            elif getattr(event, "delta", 0):
+                canvas.yview_scroll(int(-1 * (event.delta / 120)) or (-1 if event.delta > 0 else 1), "units")
+
+        def _bind_wheel(_e: Any) -> None:
+            canvas.bind_all("<MouseWheel>", _on_mousewheel)
+            canvas.bind_all("<Button-4>", _on_mousewheel)
+            canvas.bind_all("<Button-5>", _on_mousewheel)
+
+        def _unbind_wheel(_e: Any = None) -> None:
+            try:
+                canvas.unbind_all("<MouseWheel>")
+                canvas.unbind_all("<Button-4>")
+                canvas.unbind_all("<Button-5>")
+            except tk.TclError:
+                pass
+
+        canvas.bind("<Enter>", _bind_wheel)
+        canvas.bind("<Leave>", _unbind_wheel)
+
+        self._sub_picker_vars.clear()
+        row_widgets: list[tuple[SubtitleTrack, ttk.Checkbutton]] = []
+        for track in tracks:
+            var = tk.BooleanVar(value=(track.code in initial_selected))
+            self._sub_picker_vars[track.code] = var
+            cb = ttk.Checkbutton(
+                inner,
+                text=track.label,
+                variable=var,
+                style="Card.TCheckbutton",
+                command=self._sync_sub_picker_selection,
+            )
+            cb.pack(fill="x", anchor="w", pady=2)
+            row_widgets.append((track, cb))
+
+        def _apply_search_filter(*_args: Any) -> None:
+            q = search_var.get().strip().lower()
+            for track_item, cb_widget in row_widgets:
+                cb_widget.pack_forget()
+            for track_item, cb_widget in row_widgets:
+                if not q or q in track_item.label.lower() or q in track_item.code.lower():
+                    cb_widget.pack(fill="x", anchor="w", pady=2)
+            canvas.yview_moveto(0.0)
+
+        search_var.trace_add("write", _apply_search_filter)
+
+        bottom_bar = ttk.Frame(win, style="Card.TFrame", padding=(10, 8))
+        bottom_bar.grid(row=3, column=0, sticky="ew")
+        ttk.Label(
+            bottom_bar,
+            text="Seçilen diller .srt olarak indirilir; 'Videoya göm' açıksa videoya da gömülür.",
+            style="Muted.TLabel",
+            wraplength=350,
+        ).pack(side="left", anchor="w")
+
+        def _handle_close(_e: Any = None) -> None:
+            _unbind_wheel()
+            self._close_sub_lang_picker()
+
+        ttk.Button(
+            bottom_bar,
+            text="Tamam",
+            style="Primary.TButton",
+            command=_handle_close,
+        ).pack(side="right")
+
+        win.bind("<Escape>", _handle_close)
+        win.protocol("WM_DELETE_WINDOW", _handle_close)
+        self._update_sub_picker_counter()
+        entry_search.focus_set()
+
+    def _update_sub_picker_counter(self) -> None:
+        tracks = self._subtitle_tracks_for_ui()
+        total = len(tracks)
+        selected_count = sum(1 for var in self._sub_picker_vars.values() if var.get())
+        if self._sub_picker_count_var is not None:
+            self._sub_picker_count_var.set(f"Seçili: {selected_count} / {total}")
+
+    def _sub_picker_select_manual(self) -> None:
+        tracks = self._subtitle_tracks_for_ui()
+        manual_codes = {t.code for t in tracks if not t.is_auto}
+        for code, var in self._sub_picker_vars.items():
+            var.set(code in manual_codes)
+        self._sync_sub_picker_selection()
+
+    def _sub_picker_deselect_all(self) -> None:
+        for var in self._sub_picker_vars.values():
+            var.set(False)
+        self._sync_sub_picker_selection()
+
+    def _sync_sub_picker_selection(self) -> None:
+        tracks = self._subtitle_tracks_for_ui()
+        selected = [t.code for t in tracks if t.code in self._sub_picker_vars and self._sub_picker_vars[t.code].get()]
+        manual_codes = [t.code for t in tracks if not t.is_auto]
+        self._selected_multi_sub_langs = selected
+        if len(selected) == 0:
+            self._selected_sub_lang_key = "none"
+        elif len(selected) == 1:
+            self._selected_sub_lang_key = selected[0]
+        elif len(manual_codes) >= 2 and selected == manual_codes:
+            self._selected_sub_lang_key = "all_manual"
+        else:
+            self._selected_sub_lang_key = "multi"
+        self._update_sub_picker_counter()
+        self._refresh_subtitle_language_options()
+        self._mark_download_inputs_changed()
+
     def _set_download_button_state(self, state_name: str) -> None:
         self._download_btn_state = state_name
         mapping = {
@@ -2057,7 +2420,6 @@ class YtDlpGuiApp:
         self.btn_cancel.configure(state="normal" if busy else "disabled")
 
         self.chk_playlist.configure(state=state_normal)
-        self.chk_subs.configure(state=state_normal)
         self.entry_time_start.configure(state=state_normal)
         self.entry_time_end.configure(state=state_normal)
         self.chk_metadata.configure(state=state_normal)
@@ -2067,14 +2429,17 @@ class YtDlpGuiApp:
             self.combo_audio_lang.configure(state="disabled")
             self.btn_audio_lang_picker.configure(state="disabled")
             self._close_audio_lang_picker()
+            self.combo_sub_lang.configure(state="disabled")
+            self.btn_sub_lang_picker.configure(state="disabled")
+            self.chk_embed_subs.configure(state="disabled")
+            self._close_sub_lang_picker()
             self.entry_playlist_items.configure(state="disabled")
             self.btn_playlist_picker.configure(state="disabled")
             self._close_playlist_picker()
-            self.combo_sub_langs.configure(state="disabled")
-            self.chk_embed_subs.configure(state="disabled")
         else:
             self._refresh_advanced_controls()
             self._refresh_audio_language_options()
+            self._refresh_subtitle_language_options()
 
         self._set_progress_mode(indeterminate)
 
@@ -2109,8 +2474,10 @@ class YtDlpGuiApp:
         self.config.download_dir = self.var_output_dir.get().strip() or self.config.download_dir
         self.config.mode = self.var_mode.get()
         self.config.download_playlist = bool(self.var_download_playlist.get())
-        self.config.download_subs = bool(self.var_download_subs.get())
-        self.config.sub_langs = self.var_sub_langs.get().strip() or "tr,en"
+        dl_subs, s_langs = self._resolve_subtitle_request_fields()
+        self.config.download_subs = dl_subs
+        if s_langs:
+            self.config.sub_langs = s_langs
         self.config.embed_subs = bool(self.var_embed_subs.get())
         self.config.embed_metadata = bool(self.var_embed_metadata.get())
         self.config.sponsorblock = bool(self.var_sponsorblock.get())
@@ -2390,7 +2757,7 @@ class YtDlpGuiApp:
             download_playlist=self.config.download_playlist,
             playlist_items=self.var_playlist_items.get().strip(),
             download_subs=self.config.download_subs,
-            sub_langs=self.config.sub_langs,
+            sub_langs=self.config.sub_langs or "tr,en",
             embed_subs=self.config.embed_subs,
             time_start=self.var_time_start.get().strip(),
             time_end=self.var_time_end.get().strip(),
@@ -2877,6 +3244,11 @@ class YtDlpGuiApp:
             self.var_preview_formats.set(info.formats_summary)
             self._refresh_quality_and_format_options()
             self._refresh_audio_language_options()
+            if not info.is_playlist:
+                self._selected_sub_lang_key = "none"
+                self._selected_multi_sub_langs = []
+                self._close_sub_lang_picker()
+            self._refresh_subtitle_language_options()
             self._set_download_button_state("ready")
             self._set_status("Medya bilgileri ve formatlar hazır.", is_success=True)
             self._append_log(f"Bilgi alındı: {info.title} ({info.duration_str}) | {info.formats_summary}")

@@ -93,6 +93,16 @@ class AudioTrack:
 
 
 @dataclass
+class SubtitleTrack:
+    """Medyadaki bir altyazı dili özeti (manuel veya otomatik)."""
+
+    code: str
+    label: str
+    is_auto: bool = False
+    is_original: bool = False
+
+
+@dataclass
 class VideoInfo:
     """Ayrıştırılmış temel video/medya önizleme bilgileri."""
 
@@ -110,6 +120,7 @@ class VideoInfo:
     formats_summary: str = ""
     playlist_entries: list[PlaylistItem] = field(default_factory=list)
     audio_tracks: list[AudioTrack] = field(default_factory=list)
+    subtitle_tracks: list[SubtitleTrack] = field(default_factory=list)
 
 
 @dataclass
@@ -339,6 +350,89 @@ def _extract_audio_tracks(formats: list[dict[str, Any]]) -> list[AudioTrack]:
             0 if t.is_default else 1,
             0 if t.code.lower().startswith("tr") else (1 if t.code.lower().startswith("en") else 2),
             t.code.lower(),
+        )
+
+    tracks.sort(key=_sort_key)
+    return tracks
+
+
+def _resolve_subtitle_display_name(code: str, items: list[Any]) -> str:
+    """Altyazı dil kodu ve yt-dlp öğelerinden okunabilir dil adı üretir."""
+    code_lower = code.lower()
+    base = code_lower.split("-", 1)[0]
+    name = LANGUAGE_DISPLAY_NAMES.get(code_lower) or LANGUAGE_DISPLAY_NAMES.get(base)
+    if not name:
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            raw_name = str(item.get("name") or "").strip()
+            if not raw_name:
+                continue
+            cleaned = re.sub(r"\s*\([^)]*original[^)]*\)", "", raw_name, flags=re.IGNORECASE)
+            cleaned = re.sub(r"\s*-\s*auto-generated.*$", "", cleaned, flags=re.IGNORECASE).strip()
+            if cleaned and cleaned.lower() != code_lower:
+                name = cleaned
+                break
+    return f"{name} ({code})" if name else code.upper()
+
+
+def _extract_subtitle_tracks(
+    subtitles: dict[str, Any] | None,
+    automatic_captions: dict[str, Any] | None,
+) -> list[SubtitleTrack]:
+    """Manuel ve otomatik altyazı dillerini tekilleştirip öncelik sırasına göre listeler."""
+    tracks: list[SubtitleTrack] = []
+    seen_codes: set[str] = set()
+
+    if isinstance(subtitles, dict):
+        for raw_code, raw_items in subtitles.items():
+            code = str(raw_code or "").strip()
+            code_lower = code.lower()
+            if not code or code_lower == "live_chat" or code_lower.startswith("live_chat"):
+                continue
+            if code in seen_codes:
+                continue
+            seen_codes.add(code)
+            items = list(raw_items) if isinstance(raw_items, list) else []
+            label = _resolve_subtitle_display_name(code, items)
+            tracks.append(SubtitleTrack(code=code, label=label, is_auto=False, is_original=False))
+
+    if isinstance(automatic_captions, dict):
+        for raw_code, raw_items in automatic_captions.items():
+            code = str(raw_code or "").strip()
+            code_lower = code.lower()
+            if not code or code_lower == "live_chat" or code_lower.startswith("live_chat"):
+                continue
+            if code in seen_codes:
+                continue
+            seen_codes.add(code)
+            items = list(raw_items) if isinstance(raw_items, list) else []
+            is_orig = code_lower.endswith("-orig") or any(
+                "original" in str(it.get("name") or "").lower()
+                for it in items
+                if isinstance(it, dict)
+            )
+            base_label = _resolve_subtitle_display_name(code, items)
+            suffix = " · Oto (Orijinal)" if is_orig else " · Oto"
+            tracks.append(
+                SubtitleTrack(
+                    code=code,
+                    label=f"{base_label}{suffix}",
+                    is_auto=True,
+                    is_original=is_orig,
+                )
+            )
+
+    def _sort_key(t: SubtitleTrack) -> tuple[int, int, int, str]:
+        cl = t.code.lower()
+        lang_prio = 0 if (cl in ("tr", "tr-orig") or cl.startswith("tr-")) else (
+            1 if (cl in ("en", "en-orig") or cl.startswith("en-")) else 2
+        )
+        return (
+            0 if not t.is_auto else 1,
+            0 if (t.is_auto and t.is_original) else 1,
+            lang_prio,
+            cl,
         )
 
     tracks.sort(key=_sort_key)
@@ -821,6 +915,10 @@ def fetch_video_info(
     best_audio_bytes = max(audio_sizes) if audio_sizes else None
     audio_exts = sorted(audio_ext_set)
     audio_tracks = _extract_audio_tracks(formats)
+    subtitle_tracks = _extract_subtitle_tracks(
+        target_info.get("subtitles"),
+        target_info.get("automatic_captions"),
+    )
 
     # Video akışlarını yüksekliğe göre grupla
     by_height: dict[int, list[dict[str, Any]]] = {}
@@ -886,6 +984,15 @@ def fetch_video_info(
         if len(audio_tracks) > 6:
             lang_codes += ", ..."
         summary_parts.append(f"Ses dilleri ({len(audio_tracks)}): {lang_codes}")
+    if subtitle_tracks:
+        manual_cnt = sum(1 for t in subtitle_tracks if not t.is_auto)
+        auto_cnt = len(subtitle_tracks) - manual_cnt
+        if manual_cnt and auto_cnt:
+            summary_parts.append(f"Altyazı: {manual_cnt} manuel, {auto_cnt} oto")
+        elif manual_cnt:
+            summary_parts.append(f"Altyazı: {manual_cnt} manuel")
+        else:
+            summary_parts.append(f"Altyazı: {auto_cnt} oto")
 
     if summary_parts:
         formats_summary = " · ".join(summary_parts)
@@ -920,6 +1027,7 @@ def fetch_video_info(
         formats_summary=formats_summary,
         playlist_entries=playlist_entries,
         audio_tracks=audio_tracks,
+        subtitle_tracks=subtitle_tracks,
     )
 
 

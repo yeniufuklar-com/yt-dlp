@@ -692,10 +692,26 @@ def build_ydl_options(
         opts["writeautomaticsub"] = True
         opts["subtitleslangs"] = langs
         opts["sleep_interval_subtitles"] = 3
-        if req.embed_subs and has_ffmpeg and req.mode == "video":
+        video_fmt = req.video_format if req.video_format in ("mp4", "mkv", "webm", "original") else "mp4"
+        embed_subs_active = bool(req.embed_subs and has_ffmpeg and req.mode == "video")
+        embed_into_webm = bool(embed_subs_active and video_fmt == "webm")
+        opts["subtitlesformat"] = "vtt/best" if embed_into_webm else "srt/best"
+        if has_ffmpeg and not embed_into_webm:
+            postprocessors.append({
+                "key": "FFmpegSubtitlesConvertor",
+                "format": "srt",
+                "when": "before_dl",
+            })
+        if embed_subs_active:
             postprocessors.append({
                 "key": "FFmpegEmbedSubtitle",
                 "already_have_subtitle": True,
+            })
+        if has_ffmpeg and embed_into_webm:
+            postprocessors.append({
+                "key": "FFmpegSubtitlesConvertor",
+                "format": "srt",
+                "when": "post_process",
             })
 
     if req.embed_metadata:

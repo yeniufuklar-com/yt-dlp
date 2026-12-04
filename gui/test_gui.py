@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -676,6 +677,100 @@ class BackendTests(unittest.TestCase):
 
         self.assertEqual(seen_ignore_inside, [True])
         self.assertFalse(ydl.params.get("ignoreerrors"))
+
+    def test_subtitles_srt_conversion_options_and_ffmpeg(self) -> None:
+        # MP4/MKV + FFmpeg: srt/best tercihi ve once FFmpegSubtitlesConvertor (before_dl), sonra FFmpegEmbedSubtitle
+        req_mp4 = DownloadRequest(
+            url="https://example.com/v",
+            output_dir="/tmp",
+            mode="video",
+            video_format="mp4",
+            download_subs=True,
+            embed_subs=True,
+            ffmpeg_location="/usr/bin/ffmpeg",
+        )
+        opts_mp4 = build_ydl_options(req_mp4)
+        self.assertEqual(opts_mp4["subtitlesformat"], "srt/best")
+        pps_mp4 = opts_mp4["postprocessors"]
+        conv_idx = next(i for i, p in enumerate(pps_mp4) if p["key"] == "FFmpegSubtitlesConvertor")
+        embed_idx = next(i for i, p in enumerate(pps_mp4) if p["key"] == "FFmpegEmbedSubtitle")
+        self.assertLess(conv_idx, embed_idx)
+        self.assertEqual(pps_mp4[conv_idx], {"key": "FFmpegSubtitlesConvertor", "format": "srt", "when": "before_dl"})
+        self.assertTrue(pps_mp4[embed_idx]["already_have_subtitle"])
+
+        # WebM + FFmpeg + embed_subs: WebM gomme sadece vtt destekler, sonra post_process ile .srt donusumu yapilir
+        req_webm = DownloadRequest(
+            url="https://example.com/v",
+            output_dir="/tmp",
+            mode="video",
+            video_format="webm",
+            download_subs=True,
+            embed_subs=True,
+            ffmpeg_location="/usr/bin/ffmpeg",
+        )
+        opts_webm = build_ydl_options(req_webm)
+        self.assertEqual(opts_webm["subtitlesformat"], "vtt/best")
+        pps_webm = opts_webm["postprocessors"]
+        embed_idx_w = next(i for i, p in enumerate(pps_webm) if p["key"] == "FFmpegEmbedSubtitle")
+        conv_idx_w = next(i for i, p in enumerate(pps_webm) if p["key"] == "FFmpegSubtitlesConvertor")
+        self.assertLess(embed_idx_w, conv_idx_w)
+        self.assertEqual(pps_webm[conv_idx_w], {"key": "FFmpegSubtitlesConvertor", "format": "srt", "when": "post_process"})
+        self.assertTrue(pps_webm[embed_idx_w]["already_have_subtitle"])
+
+        # Ses modu + FFmpeg: gomme yok, srt donusumu var
+        req_audio = DownloadRequest(
+            url="https://example.com/v",
+            output_dir="/tmp",
+            mode="audio",
+            audio_format="mp3",
+            download_subs=True,
+            embed_subs=True,
+            ffmpeg_location="/usr/bin/ffmpeg",
+        )
+        opts_audio = build_ydl_options(req_audio)
+        self.assertEqual(opts_audio["subtitlesformat"], "srt/best")
+        pp_keys_audio = [p["key"] for p in opts_audio["postprocessors"]]
+        self.assertIn("FFmpegSubtitlesConvertor", pp_keys_audio)
+        self.assertNotIn("FFmpegEmbedSubtitle", pp_keys_audio)
+
+        # FFmpeg yoksa donusturucu ve gomme eklenmez, yine srt/best tercih edilir
+        req_no_ff = DownloadRequest(
+            url="https://example.com/v",
+            output_dir="/tmp",
+            mode="video",
+            download_subs=True,
+            embed_subs=True,
+            ffmpeg_location=None,
+        )
+        with mock.patch("gui.config.find_ffmpeg", return_value=None):
+            opts_no_ff = build_ydl_options(req_no_ff)
+        self.assertEqual(opts_no_ff["subtitlesformat"], "srt/best")
+        pp_keys_no_ff = [p["key"] for p in opts_no_ff["postprocessors"]]
+        self.assertNotIn("FFmpegSubtitlesConvertor", pp_keys_no_ff)
+        self.assertNotIn("FFmpegEmbedSubtitle", pp_keys_no_ff)
+
+        ffmpeg_bin = shutil.which("ffmpeg")
+        if ffmpeg_bin:
+            from yt_dlp.postprocessor.ffmpeg import FFmpegSubtitlesConvertorPP
+
+            with tempfile.TemporaryDirectory() as tmp:
+                vtt_path = Path(tmp) / "ornek.tr.vtt"
+                vtt_path.write_text("WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nMerhaba dunya\n", encoding="utf-8")
+                srt_path = Path(tmp) / "ornek.tr.srt"
+                ydl = _GuiYoutubeDL({"ffmpeg_location": ffmpeg_bin, "quiet": True, "no_warnings": True})
+                pp = FFmpegSubtitlesConvertorPP(ydl, format="srt")
+                info = {
+                    "requested_subtitles": {
+                        "tr": {"ext": "vtt", "filepath": str(vtt_path)},
+                    },
+                    "__files_to_move": {str(vtt_path): str(vtt_path)},
+                }
+                files_to_delete, updated_info = pp.run(info)
+                self.assertEqual(files_to_delete, [str(vtt_path)])
+                self.assertTrue(srt_path.is_file())
+                self.assertIn("Merhaba dunya", srt_path.read_text(encoding="utf-8"))
+                self.assertEqual(updated_info["requested_subtitles"]["tr"]["ext"], "srt")
+                self.assertEqual(updated_info["requested_subtitles"]["tr"]["filepath"], str(srt_path))
 
 
 class HistoryTests(unittest.TestCase):

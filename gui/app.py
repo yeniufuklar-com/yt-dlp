@@ -1180,7 +1180,7 @@ class YtDlpGuiApp:
         )
         self._add_tooltip(
             self.chk_subs,
-            "Belirtilen dillerdeki normal ve otomatik altyazıları indirir.",
+            "Belirtilen dillerdeki normal ve otomatik altyazıları indirir (FFmpeg varsa otomatik .srt formatına dönüştürülür).",
         )
         self._add_tooltip(
             self.combo_sub_langs,
@@ -1188,7 +1188,7 @@ class YtDlpGuiApp:
         )
         self._add_tooltip(
             self.chk_embed_subs,
-            "Altyazıları görüntünün üstüne yakmadan, oynatıcıdan açılıp kapatılabilen ayrı kanallar olarak videoya gömer.",
+            "Altyazıları görüntünün üstüne yakmadan, oynatıcıdan açılıp kapatılabilen ayrı kanallar olarak videoya gömer; harici .srt dosyaları da klasörde saklanır.",
         )
         self._add_tooltip(self.entry_time_start, "Kesit indirme başlangıç zamanı (DD:SS veya SS:DD:SS, ör. 01:30).")
         self._add_tooltip(self.entry_time_end, "Kesit indirme bitiş zamanı (DD:SS veya SS:DD:SS, ör. 03:45).")

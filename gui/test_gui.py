@@ -22,6 +22,7 @@ if str(REPO_ROOT) not in sys.path:
 from gui import APP_VERSION  # noqa: E402
 from gui.backend import (  # noqa: E402
     DownloadRequest,
+    _GuiYoutubeDL,
     build_quality_label,
     build_ydl_options,
     compute_archive_path,
@@ -543,6 +544,7 @@ class BackendTests(unittest.TestCase):
             {"format_id": "137", "ext": "mp4", "vcodec": "avc1.640028", "acodec": "none", "height": 1080, "fps": 30, "url": "http://x/137"},
             {"format_id": "140-en", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 128, "language": "en", "language_preference": 10, "url": "http://x/140-en"},
             {"format_id": "140-tr", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 128, "language": "tr", "language_preference": -1, "url": "http://x/140-tr"},
+            {"format_id": "140-es", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 128, "language": "es", "language_preference": -1, "url": "http://x/140-es"},
             {"format_id": "251-tr", "ext": "webm", "vcodec": "none", "acodec": "opus", "abr": 160, "language": "tr", "language_preference": -1, "url": "http://x/251-tr"},
         ]
 
@@ -562,7 +564,46 @@ class BackendTests(unittest.TestCase):
         sel_tr = list(ydl_tr.build_format_selector(opts_tr["format"])({"formats": info_tr["formats"]}))
         self.assertEqual([f["format_id"] for f in sel_tr[0]["requested_formats"]], ["137", "140-tr"])
 
-        # Çoklu ses kanalı gömme (en + tr)
+        # Seçili çoklu dublaj (es hariç sadece en + tr)
+        req_multi = DownloadRequest(
+            url="https://example.com/dub",
+            output_dir="/tmp",
+            mode="video",
+            video_format="mp4",
+            ffmpeg_location="/usr/bin/ffmpeg",
+            audio_language="multi",
+            audio_languages=["en", "tr"],
+        )
+        opts_multi = build_ydl_options(req_multi)
+        self.assertTrue(opts_multi["allow_multiple_audio_streams"])
+        ydl_multi = YoutubeDL(opts_multi)
+        info_multi = {"id": "dub", "title": "t", "formats": [dict(f) for f in formats]}
+        ydl_multi.sort_formats(info_multi)
+        sel_multi = list(ydl_multi.build_format_selector(opts_multi["format"])({"formats": info_multi["formats"]}))
+        self.assertEqual(
+            [f["format_id"] for f in sel_multi[0]["requested_formats"]],
+            ["137", "140-en", "140-tr"],
+        )
+
+        # multi kipinde tek dil verilirse çoklu akış açılmamalı
+        req_multi_one = DownloadRequest(
+            url="https://example.com/dub",
+            output_dir="/tmp",
+            mode="video",
+            video_format="mp4",
+            ffmpeg_location="/usr/bin/ffmpeg",
+            audio_language="multi",
+            audio_languages=["tr"],
+        )
+        opts_multi_one = build_ydl_options(req_multi_one)
+        self.assertNotIn("allow_multiple_audio_streams", opts_multi_one)
+        ydl_one = YoutubeDL(opts_multi_one)
+        info_one = {"id": "dub", "title": "t", "formats": [dict(f) for f in formats]}
+        ydl_one.sort_formats(info_one)
+        sel_one = list(ydl_one.build_format_selector(opts_multi_one["format"])({"formats": info_one["formats"]}))
+        self.assertEqual([f["format_id"] for f in sel_one[0]["requested_formats"]], ["137", "140-tr"])
+
+        # Çoklu ses kanalı gömme (all)
         req_all = DownloadRequest(
             url="https://example.com/dub",
             output_dir="/tmp",
@@ -570,7 +611,7 @@ class BackendTests(unittest.TestCase):
             video_format="mp4",
             ffmpeg_location="/usr/bin/ffmpeg",
             audio_language="all",
-            audio_languages=["en", "tr"],
+            audio_languages=["en", "tr", "es"],
         )
         opts_all = build_ydl_options(req_all)
         self.assertTrue(opts_all["allow_multiple_audio_streams"])
@@ -580,7 +621,7 @@ class BackendTests(unittest.TestCase):
         sel_all = list(ydl_all.build_format_selector(opts_all["format"])({"formats": info_all["formats"]}))
         self.assertEqual(
             [f["format_id"] for f in sel_all[0]["requested_formats"]],
-            ["137", "140-en", "140-tr"],
+            ["137", "140-en", "140-tr", "140-es"],
         )
 
         # FFmpeg olmadan çoklu ses gömme hata vermeli
@@ -606,6 +647,35 @@ class BackendTests(unittest.TestCase):
         )
         opts_audio_tr = build_ydl_options(req_audio_tr)
         self.assertEqual(opts_audio_tr["format"], "ba[language=tr]/ba[language^=tr]/bestaudio/best")
+
+    def test_subtitles_sleep_interval_and_429_resilience(self) -> None:
+        req = DownloadRequest(
+            url="https://example.com/v",
+            output_dir="/tmp",
+            download_subs=True,
+            sub_langs="tr,en",
+            ffmpeg_location="/usr/bin/ffmpeg",
+        )
+        opts = build_ydl_options(req)
+        self.assertEqual(opts["sleep_interval_subtitles"], 3)
+        self.assertFalse(opts["ignoreerrors"])
+
+        msg_429 = translate_error(Exception("ERROR: HTTP Error 429: Too Many Requests"))
+        self.assertIn("429", msg_429)
+        self.assertIn("hız sınırı", msg_429.lower())
+
+        ydl = _GuiYoutubeDL(opts)
+        seen_ignore_inside: list[object] = []
+
+        def _fake_parent_write(self_ydl, info_dict, filename):
+            seen_ignore_inside.append(self_ydl.params.get("ignoreerrors"))
+            return []
+
+        with mock.patch("gui.backend.YoutubeDL._write_subtitles", _fake_parent_write):
+            ydl._write_subtitles({"id": "x"}, "/tmp/x.mp4")
+
+        self.assertEqual(seen_ignore_inside, [True])
+        self.assertFalse(ydl.params.get("ignoreerrors"))
 
 
 class HistoryTests(unittest.TestCase):

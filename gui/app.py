@@ -13,7 +13,7 @@ import tkinter as tk
 import webbrowser
 from pathlib import Path
 from tkinter import filedialog, font as tkfont, messagebox, ttk
-from typing import Any
+from typing import Any, Callable
 
 from gui import APP_NAME, APP_VERSION
 from gui.backend import (
@@ -137,6 +137,109 @@ def _pick_ui_font() -> tuple[str, str]:
     return "DejaVu Sans", "DejaVu Sans Mono"
 
 
+class ToolTip:
+    """Fare imleciyle üzerine gelindiğinde küçük yardım ipucu baloncuğu gösterir."""
+
+    def __init__(
+        self,
+        widget: tk.Widget,
+        text: str | Callable[[], str],
+        delay_ms: int = 420,
+    ) -> None:
+        self.widget = widget
+        self._text_source = text
+        self._delay_ms = delay_ms
+        self._after_id: str | None = None
+        self._tip_win: tk.Toplevel | None = None
+
+        widget.bind("<Enter>", self._on_enter, add="+")
+        widget.bind("<Leave>", self._on_leave, add="+")
+        widget.bind("<ButtonPress>", self._on_leave, add="+")
+        widget.bind("<Destroy>", self._on_destroy, add="+")
+
+    def _on_enter(self, _event: Any = None) -> None:
+        self._cancel_scheduled()
+        try:
+            self._after_id = self.widget.after(self._delay_ms, self._show)
+        except tk.TclError:
+            self._after_id = None
+
+    def _on_leave(self, _event: Any = None) -> None:
+        self._cancel_scheduled()
+        self._hide()
+
+    def _on_destroy(self, event: Any = None) -> None:
+        if event is None or getattr(event, "widget", None) is self.widget:
+            self._cancel_scheduled()
+            self._hide()
+
+    def _cancel_scheduled(self) -> None:
+        if self._after_id is not None:
+            try:
+                self.widget.after_cancel(self._after_id)
+            except tk.TclError:
+                pass
+            self._after_id = None
+
+    def _show(self) -> None:
+        self._after_id = None
+        try:
+            if not self.widget.winfo_exists() or not self.widget.winfo_ismapped():
+                return
+            text = self._text_source() if callable(self._text_source) else str(self._text_source)
+        except tk.TclError:
+            return
+        if not text.strip():
+            return
+
+        self._hide()
+        win = tk.Toplevel(self.widget)
+        self._tip_win = win
+        win.wm_overrideredirect(True)
+        try:
+            win.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+
+        outer = tk.Frame(win, bg="#334155", bd=0, highlightthickness=0)
+        outer.pack(fill="both", expand=True)
+        lbl = tk.Label(
+            outer,
+            text=text,
+            justify="left",
+            wraplength=310,
+            bg="#1E293B",
+            fg="#F8FAFC",
+            font=("TkDefaultFont", 9),
+            padx=9,
+            pady=6,
+        )
+        lbl.pack(padx=1, pady=1)
+
+        win.update_idletasks()
+        tip_w = win.winfo_reqwidth()
+        tip_h = win.winfo_reqheight()
+        screen_w = win.winfo_screenwidth()
+        screen_h = win.winfo_screenheight()
+
+        anchor_x = self.widget.winfo_rootx() + 10
+        anchor_y = self.widget.winfo_rooty() + self.widget.winfo_height() + 6
+        if anchor_y + tip_h > screen_h - 24:
+            anchor_y = max(12, self.widget.winfo_rooty() - tip_h - 6)
+        pos_x = max(12, min(anchor_x, screen_w - tip_w - 12))
+        win.geometry(f"+{pos_x}+{anchor_y}")
+
+    def _hide(self) -> None:
+        win = self._tip_win
+        self._tip_win = None
+        if win is not None:
+            try:
+                if win.winfo_exists():
+                    win.destroy()
+            except tk.TclError:
+                pass
+
+
 class YtDlpGuiApp:
     """Ana MCD YouTube İndirici masaüstü arayüzü denetleyicisi."""
 
@@ -164,6 +267,12 @@ class YtDlpGuiApp:
         self._playlist_picker_count_var: tk.StringVar | None = None
         self._open_picker_after_fetch = False
         self._cancel_keep_resume = False
+        self._last_completed_target = ""
+        self._tooltips: list[ToolTip] = []
+        self._selected_multi_audio_langs: list[str] = []
+        self._audio_picker_win: tk.Toplevel | None = None
+        self._audio_picker_vars: dict[str, tk.BooleanVar] = {}
+        self._audio_picker_count_var: tk.StringVar | None = None
         self._download_queue: collections.deque[dict[str, Any]] = collections.deque()
         self._history_entries: list[HistoryEntry] = load_history()
 
@@ -175,6 +284,7 @@ class YtDlpGuiApp:
         self._apply_initial_state()
 
         self.root.after(80, self._poll_queue)
+        self.root.after(1500, self._run_silent_update_check)
 
     def _setup_window(self) -> None:
         self.root.title(APP_NAME)
@@ -291,6 +401,48 @@ class YtDlpGuiApp:
             "SuccessDone.TButton",
             background=[("disabled", "#BBF7D0"), ("active", "#15803D")],
             foreground=[("disabled", "#166534")],
+        )
+
+        style.configure(
+            "UpdateOk.TButton",
+            background="#16A34A",
+            foreground="#FFFFFF",
+            font=self.font_small,
+            padding=(10, 5),
+            borderwidth=0,
+        )
+        style.map(
+            "UpdateOk.TButton",
+            background=[("disabled", "#86EFAC"), ("active", "#15803D")],
+            foreground=[("disabled", "#14532D")],
+        )
+
+        style.configure(
+            "UpdateAlert.TButton",
+            background=DANGER_RED,
+            foreground="#FFFFFF",
+            font=self.font_small,
+            padding=(10, 5),
+            borderwidth=0,
+        )
+        style.map(
+            "UpdateAlert.TButton",
+            background=[("disabled", "#FCA5A5"), ("active", DANGER_RED_HOVER)],
+            foreground=[("disabled", "#FFFFFF")],
+        )
+
+        style.configure(
+            "OpenCompleted.TButton",
+            background="#16A34A",
+            foreground="#FFFFFF",
+            font=self.font_body,
+            padding=(14, 8),
+            borderwidth=0,
+        )
+        style.map(
+            "OpenCompleted.TButton",
+            background=[("disabled", "#86EFAC"), ("active", "#15803D")],
+            foreground=[("disabled", "#14532D")],
         )
 
         style.configure(
@@ -442,7 +594,7 @@ class YtDlpGuiApp:
         self.btn_update = ttk.Button(
             badge_col,
             text="Güncelleme Kontrolü",
-            style="Secondary.TButton",
+            style="UpdateOk.TButton",
             command=self._on_check_updates,
         )
         self.btn_update.pack(side="left", padx=(0, 8))
@@ -477,6 +629,7 @@ class YtDlpGuiApp:
 
         self._build_download_tab(self.tab_download)
         self._build_history_tab(self.tab_history)
+        self._setup_tooltips()
 
     def _build_download_tab(self, parent: ttk.Frame) -> None:
         # 2a. Bağlantı Kartı
@@ -615,13 +768,20 @@ class YtDlpGuiApp:
         self.combo_audio_lang.grid(row=0, column=0, sticky="w")
         self.combo_audio_lang.bind("<<ComboboxSelected>>", self._on_audio_lang_selected)
 
+        self.btn_audio_lang_picker = ttk.Button(
+            audio_lang_row,
+            text="Çoklu Dil Seç ▾",
+            style="Secondary.TButton",
+            command=self._on_open_audio_lang_picker,
+        )
+
         self.lbl_audio_lang_hint = ttk.Label(
             audio_lang_row,
             textvariable=self.var_audio_lang_hint,
             style="SmallCard.TLabel",
             foreground=ACCENT_BLUE,
         )
-        self.lbl_audio_lang_hint.grid(row=0, column=1, sticky="w", padx=(10, 0))
+        self.lbl_audio_lang_hint.grid(row=0, column=2, sticky="w", padx=(10, 0))
 
         ttk.Label(settings_card, text="Klasör:", style="Card.TLabel").grid(
             row=4, column=0, sticky="w", padx=(0, 10)
@@ -775,6 +935,13 @@ class YtDlpGuiApp:
         )
         self.btn_cancel.grid(row=0, column=1)
 
+        self.btn_open_completed = ttk.Button(
+            action_row,
+            text="Klasörü Aç",
+            style="OpenCompleted.TButton",
+            command=self._on_open_completed_folder,
+        )
+
         self.progress_bar = ttk.Progressbar(
             progress_card,
             variable=self.var_progress,
@@ -910,36 +1077,151 @@ class YtDlpGuiApp:
         btn_row = ttk.Frame(card, style="Card.TFrame")
         btn_row.grid(row=2, column=0, sticky="ew", pady=(10, 0))
 
-        ttk.Button(
+        self.btn_history_resume = ttk.Button(
             btn_row,
             text="Devam Et / Kuyruğa Ekle",
             style="Primary.TButton",
             command=self._on_history_resume_or_queue,
-        ).pack(side="left", padx=(0, 6))
-        ttk.Button(
+        )
+        self.btn_history_resume.pack(side="left", padx=(0, 6))
+        self.btn_history_load = ttk.Button(
             btn_row,
             text="URL'yi Yükle",
             style="Secondary.TButton",
             command=self._on_history_load_url,
-        ).pack(side="left", padx=(0, 6))
-        ttk.Button(
+        )
+        self.btn_history_load.pack(side="left", padx=(0, 6))
+        self.btn_history_open = ttk.Button(
             btn_row,
             text="Klasörü Aç",
             style="Secondary.TButton",
             command=self._on_history_open_dir,
-        ).pack(side="left", padx=(0, 6))
-        ttk.Button(
+        )
+        self.btn_history_open.pack(side="left", padx=(0, 6))
+        self.btn_history_delete = ttk.Button(
             btn_row,
             text="Seçiliyi Sil",
             style="Secondary.TButton",
             command=self._on_history_delete,
-        ).pack(side="left", padx=(0, 6))
-        ttk.Button(
+        )
+        self.btn_history_delete.pack(side="left", padx=(0, 6))
+        self.btn_history_clear = ttk.Button(
             btn_row,
             text="Tümünü Temizle",
             style="Secondary.TButton",
             command=self._on_history_clear,
-        ).pack(side="right")
+        )
+        self.btn_history_clear.pack(side="right")
+
+    def _add_tooltip(self, widget: tk.Widget, text: str | Callable[[], str]) -> None:
+        self._tooltips.append(ToolTip(widget, text))
+
+    def _setup_tooltips(self) -> None:
+        self._add_tooltip(
+            self.btn_update,
+            "Yeni sürüm olup olmadığını denetler. Yeşil: güncel, Kırmızı: yeni güncelleme var.",
+        )
+        self._add_tooltip(
+            self.lbl_ffmpeg_badge,
+            "FFmpeg durumunu ve konumunu görmek için tıklayın (birleştirme, MKV, altyazı gömme ve MP3 dönüşümü için gerekir).",
+        )
+        self._add_tooltip(
+            self.entry_url,
+            "YouTube video, oynatma listesi veya desteklenen medya bağlantısını buraya girin/yapıştırın.",
+        )
+        self._add_tooltip(
+            self.btn_paste,
+            "Panodaki bağlantıyı yapıştırır ve medya bilgilerini otomatik getirir.",
+        )
+        self._add_tooltip(
+            self.btn_clear_url,
+            "Bağlantı kutusunu, önizlemeyi ve yüklü liste/dublaj seçimlerini temizler.",
+        )
+        self._add_tooltip(
+            self.btn_fetch,
+            "İndirmeden önce çözünürlükleri, dublaj dillerini ve liste videolarını getirir.",
+        )
+        self._add_tooltip(self.rb_video, "Görüntü + ses içeren video dosyası indirir.")
+        self._add_tooltip(self.rb_audio, "Yalnızca ses akışını indirir ve seçilen ses biçimine dönüştürür.")
+        self._add_tooltip(self.combo_quality, "Video için hedef çözünürlüğü (ör. 1080p, En İyi) seçer.")
+        self._add_tooltip(
+            self.combo_format,
+            "MP4 (H.264): PowerDirector/kurgu uyumlu önerilen biçim.\nMKV: Kayıpsız kapsayıcı.\nWEBM: Web uyumlu.\nSes modunda: MP3/M4A/OPUS/WAV/FLAC.",
+        )
+        self._add_tooltip(
+            self.combo_audio_lang,
+            "Birden fazla dublaj içeren videolarda indirilecek ses dilini seçer.",
+        )
+        self._add_tooltip(
+            self.btn_audio_lang_picker,
+            "Videodaki dillerden yalnızca seçtiklerinizi (ör. Türkçe + İngilizce) ayrı ses kanalları olarak tek videoya gömer.",
+        )
+        self._add_tooltip(
+            self.entry_dir,
+            "İndirilen her video ve oynatma listesi için bu klasör içinde kendi adında alt klasör açılır.",
+        )
+        self._add_tooltip(self.btn_browse, "İndirmelerin kaydedileceği hedef klasörü seçer.")
+        self._add_tooltip(self.btn_open_dir, "Seçili ana indirme klasörünü dosya yöneticisinde açar.")
+        self._add_tooltip(
+            self.btn_toggle_advanced,
+            "Oynatma listesi, altyazı, zaman kesiti, kapak/metadata, SponsorBlock ve tarayıcı çerezi ayarlarını açar/kapatır.",
+        )
+        self._add_tooltip(
+            self.chk_playlist,
+            "İşaretlendiğinde bağlantıdaki oynatma listesinin videolarını indirir ve video seçici açar.",
+        )
+        self._add_tooltip(
+            self.entry_playlist_items,
+            "Listeden indirilecek sıra numaraları (ör. 1-5,8). 'Videoları Seç' menüsüyle çift yönlü eşzamanlıdır.",
+        )
+        self._add_tooltip(
+            self.btn_playlist_picker,
+            "Listedeki tüm videoları işaret kutularıyla görerek istediğiniz videoları tek tek seçmenizi sağlar.",
+        )
+        self._add_tooltip(
+            self.chk_subs,
+            "Belirtilen dillerdeki normal ve otomatik altyazıları indirir.",
+        )
+        self._add_tooltip(
+            self.combo_sub_langs,
+            "İndirilecek altyazı dil kodları (virgülle ayrılmış: tr,en gibi). 'all' tüm dilleri indirir.",
+        )
+        self._add_tooltip(
+            self.chk_embed_subs,
+            "Altyazıları görüntünün üstüne yakmadan, oynatıcıdan açılıp kapatılabilen ayrı kanallar olarak videoya gömer.",
+        )
+        self._add_tooltip(self.entry_time_start, "Kesit indirme başlangıç zamanı (DD:SS veya SS:DD:SS, ör. 01:30).")
+        self._add_tooltip(self.entry_time_end, "Kesit indirme bitiş zamanı (DD:SS veya SS:DD:SS, ör. 03:45).")
+        self._add_tooltip(
+            self.chk_metadata,
+            "Küçük resmi kapak olarak, video başlığı/bölümlerini ve açıklamasını dosya içine gömer.",
+        )
+        self._add_tooltip(
+            self.chk_sponsorblock,
+            "Topluluk işaretlemelerine göre video içindeki sponsorlu tanıtım bölümlerini otomatik keser (FFmpeg gerekir).",
+        )
+        self._add_tooltip(
+            self.combo_browser,
+            "Yaş sınırlı, üyelere özel veya bot doğrulaması isteyen videolarda seçili tarayıcıdaki açık oturum çerezlerini kullanır.",
+        )
+        self._add_tooltip(self.btn_download, "Seçili ayarlarla indirme işlemini başlatır.")
+        self._add_tooltip(
+            self.btn_cancel,
+            "Aktif indirmeyi durdurur; liste indiriyorsanız devam için kaydedip duraklatma seçeneği sunar.",
+        )
+        self._add_tooltip(self.btn_open_completed, "Az önce inen video veya liste klasörünü dosya yöneticisinde açar.")
+        self._add_tooltip(self.btn_clear_queue, "Kuyrukta bekleyen tüm indirmeleri listeden kaldırır.")
+        self._add_tooltip(self.btn_toggle_log, "yt-dlp ve FFmpeg'in ayrıntılı çalışma günlüğünü gösterir/gizler.")
+        self._add_tooltip(self.btn_copy_log, "Günlük içeriğinin tamamını panoya kopyalar.")
+        self._add_tooltip(self.btn_clear_log, "Günlük penceresindeki satırları temizler.")
+        self._add_tooltip(
+            self.btn_history_resume,
+            "Duraklatılan veya hata veren indirmeyi kaldığı yerden devam ettirir (aktif iş varsa kuyruğa ekler).",
+        )
+        self._add_tooltip(self.btn_history_load, "Seçili kaydın bağlantısını ve klasörünü İndir sekmesine yükler.")
+        self._add_tooltip(self.btn_history_open, "Seçili geçmiş kaydının indirildiği klasörü açar.")
+        self._add_tooltip(self.btn_history_delete, "Seçili kaydı geçmiş tablosundan siler.")
+        self._add_tooltip(self.btn_history_clear, "Son 20 indirme geçmişinin tamamını temizler.")
 
     def _apply_initial_state(self) -> None:
         browser_lbl = next(
@@ -1034,6 +1316,8 @@ class YtDlpGuiApp:
         self._video_info = None
         self._last_fetched_url = ""
         self._selected_audio_lang_key = "auto"
+        self._selected_multi_audio_langs = []
+        self._close_audio_lang_picker()
         self._playlist_entries = []
         self._playlist_selected_indices = None
         self._open_picker_after_fetch = False
@@ -1304,11 +1588,22 @@ class YtDlpGuiApp:
             pairs.append((track.code, track.label))
         if len(tracks) > 1 and self.var_mode.get() == "video":
             pairs.append(("all", f"Tüm Ses Kanallarını Göm ({len(tracks)} dil)"))
+            if self._selected_audio_lang_key == "multi" and len(self._selected_multi_audio_langs) >= 2:
+                preview_codes = ", ".join(self._selected_multi_audio_langs[:4])
+                if len(self._selected_multi_audio_langs) > 4:
+                    preview_codes += ", ..."
+                pairs.append(
+                    (
+                        "multi",
+                        f"Çoklu Dublaj ({len(self._selected_multi_audio_langs)} dil: {preview_codes})",
+                    )
+                )
 
         self._audio_lang_label_to_key = {label: key for key, label in pairs}
         valid_keys = {key for key, _ in pairs}
         if self._selected_audio_lang_key not in valid_keys:
             self._selected_audio_lang_key = "auto"
+            self._selected_multi_audio_langs = []
 
         labels = [label for _, label in pairs]
         self.combo_audio_lang["values"] = labels
@@ -1317,6 +1612,17 @@ class YtDlpGuiApp:
             labels[0],
         )
         self.var_audio_lang_label.set(selected_label)
+
+        show_picker = len(tracks) > 1 and self.var_mode.get() == "video"
+        if show_picker:
+            if not self.btn_audio_lang_picker.winfo_manager():
+                self.btn_audio_lang_picker.grid(row=0, column=1, sticky="w", padx=(8, 0))
+            self.btn_audio_lang_picker.configure(state="disabled" if self._is_busy else "normal")
+        else:
+            if self.btn_audio_lang_picker.winfo_manager():
+                self.btn_audio_lang_picker.grid_forget()
+            self._close_audio_lang_picker()
+        self._update_audio_picker_button_label()
 
         if len(tracks) > 1:
             self.var_audio_lang_hint.set(f"{len(tracks)} dublaj / ses dili algılandı")
@@ -1333,6 +1639,218 @@ class YtDlpGuiApp:
         key = self._audio_lang_label_to_key.get(label)
         if key:
             self._selected_audio_lang_key = key
+            tracks = list(self._video_info.audio_tracks) if self._video_info else []
+            if key == "auto":
+                self._selected_multi_audio_langs = []
+            elif key == "all":
+                self._selected_multi_audio_langs = [t.code for t in tracks]
+            elif key != "multi":
+                self._selected_multi_audio_langs = [key]
+            self._update_audio_picker_button_label()
+        self._mark_download_inputs_changed()
+
+    def _update_audio_picker_button_label(self) -> None:
+        tracks = list(self._video_info.audio_tracks) if self._video_info else []
+        total = len(tracks)
+        if total > 1:
+            if self._selected_audio_lang_key == "all":
+                count = total
+            elif self._selected_audio_lang_key == "multi":
+                count = len(self._selected_multi_audio_langs)
+            elif self._selected_audio_lang_key not in ("", "auto"):
+                count = 1
+            else:
+                count = 0
+            suffix = f" ({count}/{total})" if count > 0 else ""
+            self.btn_audio_lang_picker.configure(text=f"Çoklu Dil Seç{suffix} ▾")
+        else:
+            self.btn_audio_lang_picker.configure(text="Çoklu Dil Seç ▾")
+
+    def _on_open_audio_lang_picker(self) -> None:
+        if self._is_busy or not self._video_info or len(self._video_info.audio_tracks) <= 1:
+            return
+        if self._audio_picker_win is not None and self._audio_picker_win.winfo_exists():
+            self._close_audio_lang_picker()
+            return
+        self._show_audio_lang_picker_popup()
+
+    def _close_audio_lang_picker(self) -> None:
+        win = self._audio_picker_win
+        self._audio_picker_win = None
+        self._audio_picker_vars.clear()
+        self._audio_picker_count_var = None
+        if win is not None:
+            try:
+                if win.winfo_exists():
+                    win.destroy()
+            except tk.TclError:
+                pass
+
+    def _show_audio_lang_picker_popup(self) -> None:
+        self._close_audio_lang_picker()
+        tracks = list(self._video_info.audio_tracks) if self._video_info else []
+        if len(tracks) <= 1:
+            return
+
+        if self._selected_audio_lang_key == "all":
+            initial_selected = {t.code for t in tracks}
+        elif self._selected_audio_lang_key == "multi":
+            initial_selected = set(self._selected_multi_audio_langs)
+        elif self._selected_audio_lang_key not in ("", "auto"):
+            initial_selected = {self._selected_audio_lang_key}
+        else:
+            initial_selected = set()
+
+        win = tk.Toplevel(self.root)
+        self._audio_picker_win = win
+        win.transient(self.root)
+        win.title(f"Çoklu Dublaj / Ses Dili Seç ({len(tracks)} dil)")
+        win.configure(bg=BG_WINDOW)
+        win.minsize(420, 260)
+
+        popup_w = 460
+        popup_h = min(420, max(270, 145 + len(tracks) * 28))
+        self.btn_audio_lang_picker.update_idletasks()
+        anchor_x = self.btn_audio_lang_picker.winfo_rootx()
+        anchor_y = self.btn_audio_lang_picker.winfo_rooty() + self.btn_audio_lang_picker.winfo_height() + 4
+        screen_w = self.root.winfo_screenwidth()
+        screen_h = self.root.winfo_screenheight()
+        pos_x = max(20, min(anchor_x, screen_w - popup_w - 20))
+        pos_y = max(20, min(anchor_y, screen_h - popup_h - 40))
+        win.geometry(f"{popup_w}x{popup_h}+{pos_x}+{pos_y}")
+
+        win.columnconfigure(0, weight=1)
+        win.rowconfigure(1, weight=1)
+
+        top_bar = ttk.Frame(win, style="Card.TFrame", padding=(10, 8))
+        top_bar.grid(row=0, column=0, sticky="ew")
+        ttk.Button(
+            top_bar,
+            text="Hepsini Seç",
+            style="Secondary.TButton",
+            command=self._audio_picker_select_all,
+        ).pack(side="left", padx=(0, 6))
+        ttk.Button(
+            top_bar,
+            text="Hepsini Kaldır",
+            style="Secondary.TButton",
+            command=self._audio_picker_deselect_all,
+        ).pack(side="left")
+
+        count_var = tk.StringVar()
+        self._audio_picker_count_var = count_var
+        ttk.Label(top_bar, textvariable=count_var, style="SmallCard.TLabel").pack(side="right")
+
+        list_wrap = ttk.Frame(win, style="Card.TFrame", padding=(8, 4))
+        list_wrap.grid(row=1, column=0, sticky="nsew")
+        list_wrap.columnconfigure(0, weight=1)
+        list_wrap.rowconfigure(0, weight=1)
+
+        canvas = tk.Canvas(list_wrap, bg=BG_CARD, highlightthickness=0, bd=0)
+        canvas.grid(row=0, column=0, sticky="nsew")
+        vscroll = ttk.Scrollbar(list_wrap, orient="vertical", command=canvas.yview)
+        vscroll.grid(row=0, column=1, sticky="ns")
+        canvas.configure(yscrollcommand=vscroll.set)
+
+        inner = ttk.Frame(canvas, style="Card.TFrame", padding=(4, 4))
+        inner_win = canvas.create_window((0, 0), window=inner, anchor="nw")
+        inner.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(inner_win, width=e.width))
+
+        def _on_mousewheel(event: Any) -> None:
+            if not canvas.winfo_exists():
+                return
+            if getattr(event, "num", None) == 4:
+                canvas.yview_scroll(-1, "units")
+            elif getattr(event, "num", None) == 5:
+                canvas.yview_scroll(1, "units")
+            elif getattr(event, "delta", 0):
+                canvas.yview_scroll(int(-1 * (event.delta / 120)) or (-1 if event.delta > 0 else 1), "units")
+
+        def _bind_wheel(_e: Any) -> None:
+            canvas.bind_all("<MouseWheel>", _on_mousewheel)
+            canvas.bind_all("<Button-4>", _on_mousewheel)
+            canvas.bind_all("<Button-5>", _on_mousewheel)
+
+        def _unbind_wheel(_e: Any = None) -> None:
+            try:
+                canvas.unbind_all("<MouseWheel>")
+                canvas.unbind_all("<Button-4>")
+                canvas.unbind_all("<Button-5>")
+            except tk.TclError:
+                pass
+
+        canvas.bind("<Enter>", _bind_wheel)
+        canvas.bind("<Leave>", _unbind_wheel)
+
+        self._audio_picker_vars.clear()
+        for track in tracks:
+            var = tk.BooleanVar(value=(track.code in initial_selected))
+            self._audio_picker_vars[track.code] = var
+            cb = ttk.Checkbutton(
+                inner,
+                text=track.label,
+                variable=var,
+                style="Card.TCheckbutton",
+                command=self._sync_audio_picker_selection,
+            )
+            cb.pack(fill="x", anchor="w", pady=2)
+
+        bottom_bar = ttk.Frame(win, style="Card.TFrame", padding=(10, 8))
+        bottom_bar.grid(row=2, column=0, sticky="ew")
+        ttk.Label(
+            bottom_bar,
+            text="2+ dil seçildiğinde seçili dublajlar ayrı ses kanalları olarak videoya gömülür.",
+            style="Muted.TLabel",
+            wraplength=330,
+        ).pack(side="left", anchor="w")
+
+        def _handle_close(_e: Any = None) -> None:
+            _unbind_wheel()
+            self._close_audio_lang_picker()
+
+        ttk.Button(
+            bottom_bar,
+            text="Tamam",
+            style="Primary.TButton",
+            command=_handle_close,
+        ).pack(side="right")
+
+        win.bind("<Escape>", _handle_close)
+        win.protocol("WM_DELETE_WINDOW", _handle_close)
+        self._update_audio_picker_counter()
+
+    def _update_audio_picker_counter(self) -> None:
+        tracks = list(self._video_info.audio_tracks) if self._video_info else []
+        total = len(tracks)
+        selected_count = sum(1 for var in self._audio_picker_vars.values() if var.get())
+        if self._audio_picker_count_var is not None:
+            self._audio_picker_count_var.set(f"Seçili: {selected_count} / {total}")
+
+    def _audio_picker_select_all(self) -> None:
+        for var in self._audio_picker_vars.values():
+            var.set(True)
+        self._sync_audio_picker_selection()
+
+    def _audio_picker_deselect_all(self) -> None:
+        for var in self._audio_picker_vars.values():
+            var.set(False)
+        self._sync_audio_picker_selection()
+
+    def _sync_audio_picker_selection(self) -> None:
+        tracks = list(self._video_info.audio_tracks) if self._video_info else []
+        selected = [t.code for t in tracks if t.code in self._audio_picker_vars and self._audio_picker_vars[t.code].get()]
+        self._selected_multi_audio_langs = selected
+        if len(selected) == 0:
+            self._selected_audio_lang_key = "auto"
+        elif len(selected) == 1:
+            self._selected_audio_lang_key = selected[0]
+        elif len(selected) == len(tracks) and len(tracks) > 1:
+            self._selected_audio_lang_key = "all"
+        else:
+            self._selected_audio_lang_key = "multi"
+        self._update_audio_picker_counter()
+        self._refresh_audio_language_options()
         self._mark_download_inputs_changed()
 
     def _set_download_button_state(self, state_name: str) -> None:
@@ -1420,6 +1938,7 @@ class YtDlpGuiApp:
             except tk.TclError:
                 pass
             self._auto_fetch_after_id = None
+        self._hide_open_completed_button()
         self.var_url.set("")
         self._reset_loaded_media_state()
         self.lbl_preview_title.configure(style="Muted.TLabel")
@@ -1546,6 +2065,8 @@ class YtDlpGuiApp:
         self.combo_browser.configure(state=state_combo)
         if busy:
             self.combo_audio_lang.configure(state="disabled")
+            self.btn_audio_lang_picker.configure(state="disabled")
+            self._close_audio_lang_picker()
             self.entry_playlist_items.configure(state="disabled")
             self.btn_playlist_picker.configure(state="disabled")
             self._close_playlist_picker()
@@ -1773,10 +2294,27 @@ class YtDlpGuiApp:
         self._start_download_job(req, meta)
         return True
 
+    def _show_open_completed_button(self, target_path: str) -> None:
+        self._last_completed_target = target_path
+        if not self.btn_open_completed.winfo_manager():
+            self.btn_open_completed.grid(row=0, column=2, padx=(8, 0))
+
+    def _hide_open_completed_button(self) -> None:
+        self._last_completed_target = ""
+        if self.btn_open_completed.winfo_manager():
+            self.btn_open_completed.grid_forget()
+
+    def _on_open_completed_folder(self) -> None:
+        target = self._last_completed_target or self.var_output_dir.get().strip()
+        ok, err = open_folder(target)
+        if not ok:
+            self._set_status(err, is_error=True)
+
     def _start_download_job(self, req: DownloadRequest, meta: dict[str, Any]) -> None:
         self._active_task_kind = "download"
         self._active_download_meta = meta
         self._cancel_keep_resume = False
+        self._hide_open_completed_button()
         self._cancel_event.clear()
         self.var_progress.set(0.0)
         self.var_metrics.set("")
@@ -1836,7 +2374,10 @@ class YtDlpGuiApp:
 
         mode = self.var_mode.get()
         archive_file = compute_archive_path(str(out_path), url, mode, self.config.download_playlist)
-        detected_langs = [t.code for t in self._video_info.audio_tracks] if self._video_info else []
+        if self._selected_audio_lang_key == "multi" and self._selected_multi_audio_langs:
+            selected_audio_langs = list(self._selected_multi_audio_langs)
+        else:
+            selected_audio_langs = [t.code for t in self._video_info.audio_tracks] if self._video_info else []
 
         req = DownloadRequest(
             url=url,
@@ -1858,7 +2399,7 @@ class YtDlpGuiApp:
             cookies_browser=self.config.cookies_browser,
             download_archive=archive_file,
             audio_language=self._selected_audio_lang_key,
-            audio_languages=detected_langs,
+            audio_languages=selected_audio_langs,
         )
 
         fmt_display = (
@@ -1930,6 +2471,31 @@ class YtDlpGuiApp:
         self._set_status("İptal ediliyor, lütfen bekleyin...")
         self._append_log("Kullanıcı iptal istedi...")
 
+    def _set_update_button_state(self, has_update: bool, latest_version: str = "") -> None:
+        if has_update:
+            label = f"Güncelleme Var ({latest_version})" if latest_version else "Güncelleme Var!"
+            self.btn_update.configure(style="UpdateAlert.TButton", text=label)
+        else:
+            self.btn_update.configure(style="UpdateOk.TButton", text="Güncelleme Kontrolü")
+
+    def _run_update_check_sync(self) -> UpdateCheckResult:
+        mode = get_install_mode()
+        if mode == "frozen":
+            return check_for_updates()
+        if mode == "git":
+            return check_git_updates()
+        return check_fork_branch_updates()
+
+    def _run_silent_update_check(self) -> None:
+        def _worker() -> None:
+            try:
+                result = self._run_update_check_sync()
+                self._event_queue.put(("silent_update_result", result))
+            except Exception:
+                pass
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def _on_check_updates(self) -> None:
         if self._is_busy:
             return
@@ -1937,13 +2503,7 @@ class YtDlpGuiApp:
         self._set_status("Güncellemeler denetleniyor...")
 
         def _worker() -> None:
-            mode = get_install_mode()
-            if mode == "frozen":
-                result = check_for_updates()
-            elif mode == "git":
-                result = check_git_updates()
-            else:
-                result = check_fork_branch_updates()
+            result = self._run_update_check_sync()
             self._event_queue.put(("update_result", result))
 
         threading.Thread(target=_worker, daemon=True).start()
@@ -2334,6 +2894,7 @@ class YtDlpGuiApp:
             self._handle_progress(payload)
         elif kind == "download_ok":
             self._active_task_kind = None
+            job_output_dir = str((self._active_download_meta or {}).get("output_dir") or self.var_output_dir.get().strip())
             self._set_busy(False, indeterminate=False)
             self.var_progress.set(100.0)
             self.var_metrics.set("%100")
@@ -2343,6 +2904,9 @@ class YtDlpGuiApp:
             self._set_status(msg, is_success=True)
             self._append_log(msg)
             self._record_download_history("Tamamlandı", filepath=filepath, keep_archive=False)
+            completed_target = filepath if (filepath and Path(filepath).exists()) else job_output_dir
+            if completed_target:
+                self._show_open_completed_button(completed_target)
             if self._download_queue:
                 self._start_next_queued_download()
             else:
@@ -2389,9 +2953,15 @@ class YtDlpGuiApp:
                         self._on_clear_queue()
                 else:
                     self._start_next_queued_download()
+        elif kind == "silent_update_result":
+            s_res: UpdateCheckResult = payload
+            self._set_update_button_state(s_res.has_update, s_res.latest_version)
+            if s_res.has_update:
+                self._append_log(s_res.status_message)
         elif kind == "update_result":
             self.btn_update.configure(state="normal")
             res: UpdateCheckResult = payload
+            self._set_update_button_state(res.has_update, res.latest_version)
             self._set_status(res.status_message, is_success=not res.has_update)
             self._append_log(res.status_message)
             self._show_update_dialog(res)

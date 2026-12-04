@@ -230,6 +230,8 @@ def translate_error(exc: Exception) -> str:
         return "Ağ bağlantısı hatası oluştu. İnternet bağlantınızı kontrol edip tekrar deneyin."
     if "http error 403" in lower or "403: forbidden" in lower:
         return "Sunucu erişimi reddetti (HTTP 403). Bağlantı süresi dolmuş veya engellenmiş olabilir."
+    if "http error 429" in lower or "too many requests" in lower:
+        return "YouTube hız sınırına (HTTP 429) takıldı. Birkaç saniye bekleyip tekrar deneyin."
     if "http error 404" in lower:
         return "İçerik sunucuda bulunamadı (HTTP 404)."
     if "permission denied" in lower or "read-only" in lower:
@@ -382,7 +384,7 @@ def _build_video_format_selector(
         base_selector = f"bv*{h_filter}+ba/{fallback_best}"
 
     lang_mode = (audio_language or "auto").strip()
-    if lang_mode == "all":
+    if lang_mode in ("all", "multi"):
         cleaned_langs: list[str] = []
         seen_langs: set[str] = set()
         for raw_lang in audio_languages or []:
@@ -408,7 +410,10 @@ def _build_video_format_selector(
                     f"{base_selector}"
                 )
             return f"bv*{h_filter}+{any_chain}/{base_selector}"
-    elif lang_mode and lang_mode != "auto":
+        if len(cleaned_langs) == 1:
+            lang_mode = cleaned_langs[0]
+
+    if lang_mode and lang_mode not in ("auto", "all", "multi"):
         lang = _sanitize_lang_code(lang_mode)
         if lang:
             if video_format == "mp4":
@@ -631,7 +636,14 @@ def build_ydl_options(
 
     if req.mode == "audio":
         lang_mode = (req.audio_language or "auto").strip()
-        if lang_mode not in ("", "auto", "all"):
+        if lang_mode == "multi":
+            first_lang = next((_sanitize_lang_code(x) for x in req.audio_languages if _sanitize_lang_code(x)), "")
+            opts["format"] = (
+                f"ba[language={first_lang}]/ba[language^={first_lang}]/bestaudio/best"
+                if first_lang
+                else "bestaudio/best"
+            )
+        elif lang_mode not in ("", "auto", "all"):
             lang = _sanitize_lang_code(lang_mode)
             opts["format"] = f"ba[language={lang}]/ba[language^={lang}]/bestaudio/best" if lang else "bestaudio/best"
         else:
@@ -643,10 +655,18 @@ def build_ydl_options(
                 "preferredquality": "0",
             })
     else:
-        if req.audio_language == "all":
-            if not has_ffmpeg:
-                raise RuntimeError("Birden fazla ses kanalını tek videoya gömmek için FFmpeg gereklidir.")
-            opts["allow_multiple_audio_streams"] = True
+        if req.audio_language in ("all", "multi"):
+            cleaned_langs: list[str] = []
+            seen_langs: set[str] = set()
+            for raw_lang in req.audio_languages:
+                sanitized = _sanitize_lang_code(raw_lang)
+                if sanitized and sanitized not in seen_langs:
+                    seen_langs.add(sanitized)
+                    cleaned_langs.append(sanitized)
+            if req.audio_language == "all" or len(cleaned_langs) >= 2:
+                if not has_ffmpeg:
+                    raise RuntimeError("Birden fazla ses kanalını tek videoya gömmek için FFmpeg gereklidir.")
+                opts["allow_multiple_audio_streams"] = True
         video_fmt = req.video_format if req.video_format in ("mp4", "mkv", "webm", "original") else "mp4"
         opts["format"] = _build_video_format_selector(
             req.video_quality,
@@ -671,6 +691,7 @@ def build_ydl_options(
         opts["writesubtitles"] = True
         opts["writeautomaticsub"] = True
         opts["subtitleslangs"] = langs
+        opts["sleep_interval_subtitles"] = 3
         if req.embed_subs and has_ffmpeg and req.mode == "video":
             postprocessors.append({
                 "key": "FFmpegEmbedSubtitle",
@@ -886,6 +907,18 @@ def fetch_video_info(
     )
 
 
+class _GuiYoutubeDL(YoutubeDL):
+    """Altyazı indirme hatalarında (ör. HTTP 429) video indirmeyi yarıda kesmeyen sarmalayıcı."""
+
+    def _write_subtitles(self, info_dict: dict[str, Any], filename: str) -> Any:
+        prev_ignore = self.params.get("ignoreerrors")
+        self.params["ignoreerrors"] = True
+        try:
+            return super()._write_subtitles(info_dict, filename)
+        finally:
+            self.params["ignoreerrors"] = prev_ignore
+
+
 def download_media(
     req: DownloadRequest,
     progress_cb: Callable[[dict[str, Any]], None],
@@ -982,7 +1015,7 @@ def download_media(
     if req.download_archive and req.download_archive.strip():
         Path(req.download_archive.strip()).parent.mkdir(parents=True, exist_ok=True)
 
-    with YoutubeDL(opts) as ydl:
+    with _GuiYoutubeDL(opts) as ydl:
         ydl.download([req.url])
 
     return last_filepath

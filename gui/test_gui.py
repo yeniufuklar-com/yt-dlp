@@ -499,6 +499,114 @@ class BackendTests(unittest.TestCase):
             archive.write_text("youtube id1\n\nyoutube id2\n  \nyoutube id3\n", encoding="utf-8")
             self.assertEqual(count_archive_entries(archive), 3)
 
+    def test_fetch_video_info_extracts_audio_tracks(self) -> None:
+        fake_info = {
+            "title": "Çok Dilli Video",
+            "uploader": "Kanal",
+            "duration": 180,
+            "formats": [
+                {"ext": "mp4", "height": 1080, "vcodec": "avc1.640028", "acodec": "none"},
+                {"ext": "m4a", "acodec": "mp4a.40.2", "vcodec": "none", "language": "es", "language_preference": -1},
+                {"ext": "m4a", "acodec": "mp4a.40.2", "vcodec": "none", "language": "tr", "language_preference": -1},
+                {"ext": "m4a", "acodec": "mp4a.40.2", "vcodec": "none", "language": "en", "language_preference": 10, "format_note": "English original"},
+                {"ext": "webm", "acodec": "opus", "vcodec": "none", "language": "tr", "language_preference": -1},
+            ],
+        }
+
+        class _FakeYDL:
+            def __init__(self, opts):
+                self.opts = opts
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def extract_info(self, url, download=False):
+                return fake_info
+
+        with mock.patch("gui.backend.YoutubeDL", _FakeYDL):
+            info = fetch_video_info("https://example.com/dub", threading.Event())
+
+        self.assertEqual([t.code for t in info.audio_tracks], ["en", "tr", "es"])
+        self.assertTrue(info.audio_tracks[0].is_original)
+        self.assertIn("İngilizce (en)", info.audio_tracks[0].label)
+        self.assertIn("Orijinal", info.audio_tracks[0].label)
+        self.assertEqual(info.audio_tracks[1].label, "Türkçe (tr)")
+        self.assertIn("Ses dilleri (3):", info.formats_summary)
+
+    def test_build_ydl_options_dubbed_single_and_multi_audio(self) -> None:
+        from yt_dlp import YoutubeDL
+
+        formats = [
+            {"format_id": "137", "ext": "mp4", "vcodec": "avc1.640028", "acodec": "none", "height": 1080, "fps": 30, "url": "http://x/137"},
+            {"format_id": "140-en", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 128, "language": "en", "language_preference": 10, "url": "http://x/140-en"},
+            {"format_id": "140-tr", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 128, "language": "tr", "language_preference": -1, "url": "http://x/140-tr"},
+            {"format_id": "251-tr", "ext": "webm", "vcodec": "none", "acodec": "opus", "abr": 160, "language": "tr", "language_preference": -1, "url": "http://x/251-tr"},
+        ]
+
+        # Tek dublaj dili: Türkçe (MP4 H.264 + AAC)
+        req_tr = DownloadRequest(
+            url="https://example.com/dub",
+            output_dir="/tmp",
+            mode="video",
+            video_format="mp4",
+            ffmpeg_location="/usr/bin/ffmpeg",
+            audio_language="tr",
+        )
+        opts_tr = build_ydl_options(req_tr)
+        ydl_tr = YoutubeDL(opts_tr)
+        info_tr = {"id": "dub", "title": "t", "formats": [dict(f) for f in formats]}
+        ydl_tr.sort_formats(info_tr)
+        sel_tr = list(ydl_tr.build_format_selector(opts_tr["format"])({"formats": info_tr["formats"]}))
+        self.assertEqual([f["format_id"] for f in sel_tr[0]["requested_formats"]], ["137", "140-tr"])
+
+        # Çoklu ses kanalı gömme (en + tr)
+        req_all = DownloadRequest(
+            url="https://example.com/dub",
+            output_dir="/tmp",
+            mode="video",
+            video_format="mp4",
+            ffmpeg_location="/usr/bin/ffmpeg",
+            audio_language="all",
+            audio_languages=["en", "tr"],
+        )
+        opts_all = build_ydl_options(req_all)
+        self.assertTrue(opts_all["allow_multiple_audio_streams"])
+        ydl_all = YoutubeDL(opts_all)
+        info_all = {"id": "dub", "title": "t", "formats": [dict(f) for f in formats]}
+        ydl_all.sort_formats(info_all)
+        sel_all = list(ydl_all.build_format_selector(opts_all["format"])({"formats": info_all["formats"]}))
+        self.assertEqual(
+            [f["format_id"] for f in sel_all[0]["requested_formats"]],
+            ["137", "140-en", "140-tr"],
+        )
+
+        # FFmpeg olmadan çoklu ses gömme hata vermeli
+        req_all_no_ff = DownloadRequest(
+            url="https://example.com/dub",
+            output_dir="/tmp",
+            mode="video",
+            ffmpeg_location=None,
+            audio_language="all",
+            audio_languages=["en", "tr"],
+        )
+        with self.assertRaises(RuntimeError):
+            build_ydl_options(req_all_no_ff)
+
+        # Sadece ses kipinde dil filtresi
+        req_audio_tr = DownloadRequest(
+            url="https://example.com/dub",
+            output_dir="/tmp",
+            mode="audio",
+            audio_format="mp3",
+            ffmpeg_location="/usr/bin/ffmpeg",
+            audio_language="tr",
+        )
+        opts_audio_tr = build_ydl_options(req_audio_tr)
+        self.assertEqual(opts_audio_tr["format"], "ba[language=tr]/ba[language^=tr]/bestaudio/best")
+
 
 class HistoryTests(unittest.TestCase):
     def test_history_cap_at_20_delete_and_clear(self) -> None:

@@ -33,6 +33,28 @@ from yt_dlp.utils import DownloadCancelled, download_range_func  # noqa: E402
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 STANDARD_HEIGHTS = [2160, 1440, 1080, 720, 480, 360]
 MP4_COMPAT_FORMAT_SORT = ["vcodec:h264", "lang", "quality", "res", "fps", "hdr:12", "acodec:aac"]
+LANGUAGE_DISPLAY_NAMES: dict[str, str] = {
+    "tr": "Türkçe",
+    "en": "İngilizce",
+    "de": "Almanca",
+    "fr": "Fransızca",
+    "es": "İspanyolca",
+    "ar": "Arapça",
+    "ru": "Rusça",
+    "it": "İtalyanca",
+    "pt": "Portekizce",
+    "ja": "Japonca",
+    "ko": "Korece",
+    "zh": "Çince",
+    "hi": "Hintçe",
+    "az": "Azerbaycan Türkçesi",
+    "nl": "Felemenkçe",
+    "pl": "Lehçe",
+    "uk": "Ukraynaca",
+    "id": "Endonezce",
+    "vi": "Vietnamca",
+    "fa": "Farsça",
+}
 
 
 class UserCancelledError(DownloadCancelled):
@@ -61,6 +83,16 @@ class PlaylistItem:
 
 
 @dataclass
+class AudioTrack:
+    """Medyadaki bir seslendirme / dublaj kanalı özeti."""
+
+    code: str
+    label: str
+    is_original: bool = False
+    is_default: bool = False
+
+
+@dataclass
 class VideoInfo:
     """Ayrıştırılmış temel video/medya önizleme bilgileri."""
 
@@ -77,6 +109,7 @@ class VideoInfo:
     best_video_bytes: int | None = None
     formats_summary: str = ""
     playlist_entries: list[PlaylistItem] = field(default_factory=list)
+    audio_tracks: list[AudioTrack] = field(default_factory=list)
 
 
 @dataclass
@@ -101,6 +134,8 @@ class DownloadRequest:
     sponsorblock: bool = False
     cookies_browser: str = "none"
     download_archive: str | None = None
+    audio_language: str = "auto"
+    audio_languages: list[str] = field(default_factory=list)
 
 
 class GuiLogger:
@@ -235,8 +270,87 @@ def build_quality_label(
     return " · ".join(parts)
 
 
-def _build_video_format_selector(quality: str, video_format: str, has_ffmpeg: bool) -> str:
-    """Video kalitesi, hedef format ve FFmpeg durumuna göre yt-dlp format seçicisini üretir."""
+def _sanitize_lang_code(code: str) -> str:
+    """yt-dlp format filtresi için dil kodunu güvenli karakterlerle temizler."""
+    return re.sub(r"[^A-Za-z0-9_-]", "", (code or "").strip())
+
+
+def _extract_audio_tracks(formats: list[dict[str, Any]]) -> list[AudioTrack]:
+    """Mevcut akışlardan benzersiz seslendirme/dublaj dillerini çıkarır ve sıralar."""
+    audio_only = [
+        f
+        for f in formats
+        if f.get("acodec") not in (None, "none") and f.get("vcodec") in (None, "none")
+    ]
+    candidates = audio_only if any(f.get("language") for f in audio_only) else [
+        f for f in formats if f.get("acodec") not in (None, "none") and f.get("language")
+    ]
+
+    grouped: dict[str, dict[str, Any]] = {}
+    for fmt in candidates:
+        code = str(fmt.get("language") or "").strip()
+        if not code:
+            continue
+        pref_raw = fmt.get("language_preference")
+        pref = int(pref_raw) if isinstance(pref_raw, (int, float)) else 0
+        note = str(fmt.get("format_note") or "").strip()
+        note_lower = note.lower()
+        is_orig = pref >= 10 or "original" in note_lower
+        is_def = pref >= 5 or "(default)" in note_lower or note_lower == "default"
+
+        entry = grouped.setdefault(
+            code,
+            {"is_original": False, "is_default": False, "note": ""},
+        )
+        entry["is_original"] = entry["is_original"] or is_orig
+        entry["is_default"] = entry["is_default"] or is_def
+        if note and not entry["note"]:
+            entry["note"] = note
+
+    tracks: list[AudioTrack] = []
+    for code, meta in grouped.items():
+        base = code.split("-", 1)[0].lower()
+        name = LANGUAGE_DISPLAY_NAMES.get(code.lower()) or LANGUAGE_DISPLAY_NAMES.get(base)
+        if not name and meta["note"]:
+            cleaned_note = meta["note"].split(",", 1)[0].replace("original", "").replace("(default)", "").strip()
+            if cleaned_note and cleaned_note.lower() not in ("low", "medium", "high"):
+                name = cleaned_note
+        base_label = f"{name} ({code})" if name else code.upper()
+        if meta["is_original"]:
+            label = f"{base_label} · Orijinal"
+        elif meta["is_default"]:
+            label = f"{base_label} · Varsayılan"
+        else:
+            label = base_label
+        tracks.append(
+            AudioTrack(
+                code=code,
+                label=label,
+                is_original=bool(meta["is_original"]),
+                is_default=bool(meta["is_default"]),
+            )
+        )
+
+    def _sort_key(t: AudioTrack) -> tuple[int, int, int, str]:
+        return (
+            0 if t.is_original else 1,
+            0 if t.is_default else 1,
+            0 if t.code.lower().startswith("tr") else (1 if t.code.lower().startswith("en") else 2),
+            t.code.lower(),
+        )
+
+    tracks.sort(key=_sort_key)
+    return tracks
+
+
+def _build_video_format_selector(
+    quality: str,
+    video_format: str,
+    has_ffmpeg: bool,
+    audio_language: str = "auto",
+    audio_languages: list[str] | None = None,
+) -> str:
+    """Video kalitesi, hedef format, FFmpeg ve ses diline göre yt-dlp format seçicisini üretir."""
     h_filter = f"[height<={int(quality)}]" if quality != "best" and quality.isdigit() else ""
     fallback_best = f"b{h_filter}/b" if h_filter else "b"
 
@@ -248,7 +362,7 @@ def _build_video_format_selector(quality: str, video_format: str, has_ffmpeg: bo
         return fallback_best
 
     if video_format == "mp4":
-        return (
+        base_selector = (
             f"bv*{h_filter}[vcodec^=avc1][ext=mp4]+ba[acodec^=mp4a][ext=m4a]/"
             f"bv*{h_filter}[vcodec^=avc1]+ba[acodec^=mp4a]/"
             f"bv*{h_filter}[ext=mp4]+ba[ext=m4a]/"
@@ -256,15 +370,70 @@ def _build_video_format_selector(quality: str, video_format: str, has_ffmpeg: bo
             f"b{h_filter}[ext=mp4]/"
             f"{fallback_best}"
         )
-    if video_format == "webm":
-        return (
+    elif video_format == "webm":
+        base_selector = (
             f"bv*{h_filter}[ext=webm]+ba[ext=webm]/"
             f"bv*{h_filter}+ba/"
             f"b{h_filter}[ext=webm]/"
             f"{fallback_best}"
         )
-    # mkv veya original: en iyi video + en iyi ses (kayıpsız paketleme için)
-    return f"bv*{h_filter}+ba/{fallback_best}"
+    else:
+        # mkv veya original: en iyi video + en iyi ses (kayıpsız paketleme için)
+        base_selector = f"bv*{h_filter}+ba/{fallback_best}"
+
+    lang_mode = (audio_language or "auto").strip()
+    if lang_mode == "all":
+        cleaned_langs: list[str] = []
+        seen_langs: set[str] = set()
+        for raw_lang in audio_languages or []:
+            sanitized = _sanitize_lang_code(raw_lang)
+            if sanitized and sanitized not in seen_langs:
+                seen_langs.add(sanitized)
+                cleaned_langs.append(sanitized)
+        if len(cleaned_langs) >= 2:
+            any_chain = "+".join(f"ba[language={c}]" for c in cleaned_langs)
+            if video_format == "mp4":
+                aac_chain = "+".join(f"ba[language={c}][acodec^=mp4a][ext=m4a]" for c in cleaned_langs)
+                return (
+                    f"bv*{h_filter}[vcodec^=avc1][ext=mp4]+{aac_chain}/"
+                    f"bv*{h_filter}[vcodec^=avc1]+{any_chain}/"
+                    f"bv*{h_filter}+{any_chain}/"
+                    f"{base_selector}"
+                )
+            if video_format == "webm":
+                webm_chain = "+".join(f"ba[language={c}][ext=webm]" for c in cleaned_langs)
+                return (
+                    f"bv*{h_filter}[ext=webm]+{webm_chain}/"
+                    f"bv*{h_filter}+{any_chain}/"
+                    f"{base_selector}"
+                )
+            return f"bv*{h_filter}+{any_chain}/{base_selector}"
+    elif lang_mode and lang_mode != "auto":
+        lang = _sanitize_lang_code(lang_mode)
+        if lang:
+            if video_format == "mp4":
+                return (
+                    f"bv*{h_filter}[vcodec^=avc1][ext=mp4]+ba[language={lang}][acodec^=mp4a][ext=m4a]/"
+                    f"bv*{h_filter}[vcodec^=avc1]+ba[language={lang}][acodec^=mp4a]/"
+                    f"bv*{h_filter}[vcodec^=avc1]+ba[language={lang}]/"
+                    f"bv*{h_filter}[ext=mp4]+ba[language={lang}]/"
+                    f"bv*{h_filter}+ba[language^={lang}]/"
+                    f"{base_selector}"
+                )
+            if video_format == "webm":
+                return (
+                    f"bv*{h_filter}[ext=webm]+ba[language={lang}][ext=webm]/"
+                    f"bv*{h_filter}+ba[language={lang}]/"
+                    f"bv*{h_filter}+ba[language^={lang}]/"
+                    f"{base_selector}"
+                )
+            return (
+                f"bv*{h_filter}+ba[language={lang}]/"
+                f"bv*{h_filter}+ba[language^={lang}]/"
+                f"{base_selector}"
+            )
+
+    return base_selector
 
 
 def compute_archive_path(output_dir: str, url: str, mode: str, is_playlist: bool) -> str:
@@ -461,7 +630,12 @@ def build_ydl_options(
         })
 
     if req.mode == "audio":
-        opts["format"] = "bestaudio/best"
+        lang_mode = (req.audio_language or "auto").strip()
+        if lang_mode not in ("", "auto", "all"):
+            lang = _sanitize_lang_code(lang_mode)
+            opts["format"] = f"ba[language={lang}]/ba[language^={lang}]/bestaudio/best" if lang else "bestaudio/best"
+        else:
+            opts["format"] = "bestaudio/best"
         if has_ffmpeg:
             postprocessors.append({
                 "key": "FFmpegExtractAudio",
@@ -469,8 +643,18 @@ def build_ydl_options(
                 "preferredquality": "0",
             })
     else:
+        if req.audio_language == "all":
+            if not has_ffmpeg:
+                raise RuntimeError("Birden fazla ses kanalını tek videoya gömmek için FFmpeg gereklidir.")
+            opts["allow_multiple_audio_streams"] = True
         video_fmt = req.video_format if req.video_format in ("mp4", "mkv", "webm", "original") else "mp4"
-        opts["format"] = _build_video_format_selector(req.video_quality, video_fmt, has_ffmpeg)
+        opts["format"] = _build_video_format_selector(
+            req.video_quality,
+            video_fmt,
+            has_ffmpeg,
+            audio_language=req.audio_language,
+            audio_languages=req.audio_languages,
+        )
         if video_fmt == "mp4":
             opts["format_sort"] = list(MP4_COMPAT_FORMAT_SORT)
         if has_ffmpeg and video_fmt in ("mp4", "mkv", "webm"):
@@ -599,6 +783,7 @@ def fetch_video_info(
                 audio_sizes.append(est)
     best_audio_bytes = max(audio_sizes) if audio_sizes else None
     audio_exts = sorted(audio_ext_set)
+    audio_tracks = _extract_audio_tracks(formats)
 
     # Video akışlarını yüksekliğe göre grupla
     by_height: dict[int, list[dict[str, Any]]] = {}
@@ -659,6 +844,11 @@ def fetch_video_info(
         summary_parts.append(f"Kaynak akışları: {', '.join(all_stream_exts)}")
     if best_audio_bytes:
         summary_parts.append(f"En iyi ses: ~{format_bytes(best_audio_bytes)}")
+    if len(audio_tracks) > 1:
+        lang_codes = ", ".join(t.code for t in audio_tracks[:6])
+        if len(audio_tracks) > 6:
+            lang_codes += ", ..."
+        summary_parts.append(f"Ses dilleri ({len(audio_tracks)}): {lang_codes}")
 
     if summary_parts:
         formats_summary = " · ".join(summary_parts)
@@ -692,6 +882,7 @@ def fetch_video_info(
         best_video_bytes=best_video_bytes,
         formats_summary=formats_summary,
         playlist_entries=playlist_entries,
+        audio_tracks=audio_tracks,
     )
 
 

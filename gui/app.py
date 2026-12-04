@@ -17,6 +17,7 @@ from typing import Any
 
 from gui import APP_NAME, APP_VERSION
 from gui.backend import (
+    AudioTrack,
     DownloadRequest,
     PlaylistItem,
     UserCancelledError,
@@ -150,6 +151,7 @@ class YtDlpGuiApp:
         self._is_busy = False
         self._is_indeterminate = False
         self._active_task_kind: str | None = None
+        self._download_btn_state: str = "ready"
         self._video_info: VideoInfo | None = None
         self._active_download_meta: dict[str, Any] | None = None
         self._auto_fetch_after_id: str | None = None
@@ -212,6 +214,8 @@ class YtDlpGuiApp:
         self.font_body = tkfont.Font(family=self.ui_font_name, size=10)
         self.font_small = tkfont.Font(family=self.ui_font_name, size=9)
         self.font_mono = tkfont.Font(family=self.mono_font_name, size=9)
+        self.font_tab_active = tkfont.Font(family=self.ui_font_name, size=11, weight="bold")
+        self.font_tab_inactive = tkfont.Font(family=self.ui_font_name, size=9, weight="normal")
 
         style.configure(".", font=self.font_body, background=BG_WINDOW, foreground=TEXT_PRIMARY)
         style.configure("App.TFrame", background=BG_WINDOW)
@@ -224,8 +228,23 @@ class YtDlpGuiApp:
         style.configure("Muted.TLabel", background=BG_CARD, foreground=TEXT_SECONDARY, font=self.font_small)
         style.configure("PreviewTitle.TLabel", background=BG_CARD, foreground=TEXT_PRIMARY, font=self.font_section)
 
-        style.configure("TNotebook", background=BG_WINDOW, borderwidth=0)
-        style.configure("TNotebook.Tab", padding=(14, 6), font=self.font_small)
+        style.configure("TNotebook", background=BG_WINDOW, borderwidth=0, tabmargins=(2, 4, 2, 0))
+        style.configure(
+            "TNotebook.Tab",
+            background="#E2E8F0",
+            foreground="#64748B",
+            font=self.font_tab_inactive,
+            padding=(14, 5),
+            borderwidth=0,
+        )
+        style.map(
+            "TNotebook.Tab",
+            background=[("selected", ACCENT_BLUE), ("active", "#CBD5E1")],
+            foreground=[("selected", "#FFFFFF"), ("active", TEXT_PRIMARY)],
+            font=[("selected", self.font_tab_active)],
+            padding=[("selected", (22, 9))],
+            expand=[("selected", [1, 3, 1, 0])],
+        )
 
         style.configure(
             "Card.TRadiobutton",
@@ -256,8 +275,22 @@ class YtDlpGuiApp:
         )
         style.map(
             "Primary.TButton",
-            background=[("disabled", ACCENT_BLUE_DISABLED), ("active", ACCENT_BLUE_HOVER)],
-            foreground=[("disabled", "#FFFFFF")],
+            background=[("disabled", "#CBD5E1"), ("active", ACCENT_BLUE_HOVER)],
+            foreground=[("disabled", "#64748B")],
+        )
+
+        style.configure(
+            "SuccessDone.TButton",
+            background="#16A34A",
+            foreground="#FFFFFF",
+            font=self.font_section,
+            padding=(16, 8),
+            borderwidth=0,
+        )
+        style.map(
+            "SuccessDone.TButton",
+            background=[("disabled", "#BBF7D0"), ("active", "#15803D")],
+            foreground=[("disabled", "#166534")],
         )
 
         style.configure(
@@ -346,10 +379,34 @@ class YtDlpGuiApp:
         self.var_embed_metadata = tk.BooleanVar(value=self.config.embed_metadata)
         self.var_sponsorblock = tk.BooleanVar(value=self.config.sponsorblock)
         self.var_browser_label = tk.StringVar()
+        self.var_audio_lang_label = tk.StringVar(value="Orijinal / Varsayılan")
+        self.var_audio_lang_hint = tk.StringVar(value="")
 
         self._quality_label_to_key: dict[str, str] = {}
         self._format_label_to_key: dict[str, str] = {}
+        self._audio_lang_label_to_key: dict[str, str] = {"Orijinal / Varsayılan": "auto"}
+        self._selected_audio_lang_key: str = "auto"
         self._browser_label_to_key = {lbl: key for key, lbl in BROWSER_COOKIE_LABELS}
+
+        for tracked_var in (
+            self.var_url,
+            self.var_output_dir,
+            self.var_playlist_items,
+            self.var_sub_langs,
+            self.var_time_start,
+            self.var_time_end,
+            self.var_mode,
+            self.var_download_playlist,
+            self.var_download_subs,
+            self.var_embed_subs,
+            self.var_embed_metadata,
+            self.var_sponsorblock,
+            self.var_browser_label,
+            self.var_quality_label,
+            self.var_format_label,
+            self.var_audio_lang_label,
+        ):
+            tracked_var.trace_add("write", self._mark_download_inputs_changed)
 
     def _make_card(self, parent: ttk.Frame) -> ttk.Frame:
         outer = tk.Frame(parent, bg=BORDER_CARD, bd=0, highlightthickness=0)
@@ -542,14 +599,38 @@ class YtDlpGuiApp:
         self.combo_format.grid(row=0, column=2, sticky="ew")
         self.combo_format.bind("<<ComboboxSelected>>", self._on_format_selected)
 
+        ttk.Label(settings_card, text="Ses Dili:", style="Card.TLabel").grid(
+            row=3, column=0, sticky="w", padx=(0, 10), pady=(0, 6)
+        )
+        audio_lang_row = ttk.Frame(settings_card, style="Card.TFrame")
+        audio_lang_row.grid(row=3, column=1, columnspan=2, sticky="ew", pady=(0, 6))
+        audio_lang_row.columnconfigure(0, weight=1)
+
+        self.combo_audio_lang = ttk.Combobox(
+            audio_lang_row,
+            textvariable=self.var_audio_lang_label,
+            state="disabled",
+            width=30,
+        )
+        self.combo_audio_lang.grid(row=0, column=0, sticky="w")
+        self.combo_audio_lang.bind("<<ComboboxSelected>>", self._on_audio_lang_selected)
+
+        self.lbl_audio_lang_hint = ttk.Label(
+            audio_lang_row,
+            textvariable=self.var_audio_lang_hint,
+            style="SmallCard.TLabel",
+            foreground=ACCENT_BLUE,
+        )
+        self.lbl_audio_lang_hint.grid(row=0, column=1, sticky="w", padx=(10, 0))
+
         ttk.Label(settings_card, text="Klasör:", style="Card.TLabel").grid(
-            row=3, column=0, sticky="w", padx=(0, 10)
+            row=4, column=0, sticky="w", padx=(0, 10)
         )
         self.entry_dir = ttk.Entry(settings_card, textvariable=self.var_output_dir)
-        self.entry_dir.grid(row=3, column=1, sticky="ew", padx=(0, 6))
+        self.entry_dir.grid(row=4, column=1, sticky="ew", padx=(0, 6))
 
         dir_btns = ttk.Frame(settings_card, style="Card.TFrame")
-        dir_btns.grid(row=3, column=2, sticky="e")
+        dir_btns.grid(row=4, column=2, sticky="e")
 
         self.btn_browse = ttk.Button(
             dir_btns, text="Gözat...", style="Secondary.TButton", command=self._on_browse_dir
@@ -867,6 +948,7 @@ class YtDlpGuiApp:
         )
         self.var_browser_label.set(browser_lbl)
         self._refresh_quality_and_format_options()
+        self._refresh_audio_language_options()
         self._apply_advanced_visibility(self.config.show_advanced)
         self._refresh_advanced_controls()
         self._apply_log_visibility(self.config.show_log, resize=False)
@@ -951,6 +1033,7 @@ class YtDlpGuiApp:
     def _reset_loaded_media_state(self) -> None:
         self._video_info = None
         self._last_fetched_url = ""
+        self._selected_audio_lang_key = "auto"
         self._playlist_entries = []
         self._playlist_selected_indices = None
         self._open_picker_after_fetch = False
@@ -959,6 +1042,9 @@ class YtDlpGuiApp:
         self.var_preview_formats.set("")
         self._update_playlist_picker_button_label()
         self._refresh_quality_and_format_options()
+        self._refresh_audio_language_options()
+        if not self._is_busy and self._download_btn_state == "done":
+            self._set_download_button_state("ready")
 
     def _on_playlist_checkbox_toggled(self) -> None:
         self._refresh_advanced_controls()
@@ -1208,6 +1294,66 @@ class YtDlpGuiApp:
     def _on_mode_changed(self) -> None:
         self.config.mode = self.var_mode.get()
         self._refresh_quality_and_format_options()
+        self._refresh_audio_language_options()
+        self._mark_download_inputs_changed()
+
+    def _refresh_audio_language_options(self) -> None:
+        pairs: list[tuple[str, str]] = [("auto", "Orijinal / Varsayılan")]
+        tracks: list[AudioTrack] = list(self._video_info.audio_tracks) if self._video_info else []
+        for track in tracks:
+            pairs.append((track.code, track.label))
+        if len(tracks) > 1 and self.var_mode.get() == "video":
+            pairs.append(("all", f"Tüm Ses Kanallarını Göm ({len(tracks)} dil)"))
+
+        self._audio_lang_label_to_key = {label: key for key, label in pairs}
+        valid_keys = {key for key, _ in pairs}
+        if self._selected_audio_lang_key not in valid_keys:
+            self._selected_audio_lang_key = "auto"
+
+        labels = [label for _, label in pairs]
+        self.combo_audio_lang["values"] = labels
+        selected_label = next(
+            (label for key, label in pairs if key == self._selected_audio_lang_key),
+            labels[0],
+        )
+        self.var_audio_lang_label.set(selected_label)
+
+        if len(tracks) > 1:
+            self.var_audio_lang_hint.set(f"{len(tracks)} dublaj / ses dili algılandı")
+        else:
+            self.var_audio_lang_hint.set("")
+
+        if self._is_busy or len(pairs) <= 1:
+            self.combo_audio_lang.configure(state="disabled")
+        else:
+            self.combo_audio_lang.configure(state="readonly")
+
+    def _on_audio_lang_selected(self, _event: Any = None) -> None:
+        label = self.var_audio_lang_label.get()
+        key = self._audio_lang_label_to_key.get(label)
+        if key:
+            self._selected_audio_lang_key = key
+        self._mark_download_inputs_changed()
+
+    def _set_download_button_state(self, state_name: str) -> None:
+        self._download_btn_state = state_name
+        mapping = {
+            "ready": ("Primary.TButton", "İndirmeyi Başlat", "normal"),
+            "fetching": ("Primary.TButton", "Bilgi Alınıyor...", "disabled"),
+            "downloading": ("Primary.TButton", "İndiriliyor...", "disabled"),
+            "merging": ("Primary.TButton", "Birleştiriliyor (FFmpeg)...", "disabled"),
+            "updating": ("Primary.TButton", "Güncelleniyor...", "disabled"),
+            "done": ("SuccessDone.TButton", "✓ Tamamlandı", "disabled"),
+        }
+        style_name, text, widget_state = mapping.get(
+            state_name,
+            ("Primary.TButton", "İndirmeyi Başlat", "normal"),
+        )
+        self.btn_download.configure(style=style_name, text=text, state=widget_state)
+
+    def _mark_download_inputs_changed(self, *_args: Any) -> None:
+        if not self._is_busy and self._download_btn_state == "done":
+            self._set_download_button_state("ready")
 
     def _on_quality_selected(self, _event: Any = None) -> None:
         label = self.var_quality_label.get()
@@ -1379,7 +1525,15 @@ class YtDlpGuiApp:
         self.combo_format.configure(state=state_combo)
         self.entry_dir.configure(state=state_normal)
         self.btn_browse.configure(state=state_normal)
-        self.btn_download.configure(state=state_normal)
+        if busy:
+            busy_btn_state = {
+                "fetch": "fetching",
+                "download": "downloading",
+                "update": "updating",
+            }.get(self._active_task_kind or "download", "downloading")
+            self._set_download_button_state(busy_btn_state)
+        elif self._download_btn_state != "done":
+            self._set_download_button_state("ready")
         self.btn_update.configure(state=state_normal)
         self.btn_cancel.configure(state="normal" if busy else "disabled")
 
@@ -1391,6 +1545,7 @@ class YtDlpGuiApp:
         self.chk_sponsorblock.configure(state=state_normal)
         self.combo_browser.configure(state=state_combo)
         if busy:
+            self.combo_audio_lang.configure(state="disabled")
             self.entry_playlist_items.configure(state="disabled")
             self.btn_playlist_picker.configure(state="disabled")
             self._close_playlist_picker()
@@ -1398,6 +1553,7 @@ class YtDlpGuiApp:
             self.chk_embed_subs.configure(state="disabled")
         else:
             self._refresh_advanced_controls()
+            self._refresh_audio_language_options()
 
         self._set_progress_mode(indeterminate)
 
@@ -1492,6 +1648,8 @@ class YtDlpGuiApp:
             "embed_metadata": req.embed_metadata,
             "sponsorblock": req.sponsorblock,
             "cookies_browser": req.cookies_browser,
+            "audio_language": req.audio_language,
+            "audio_languages": list(req.audio_languages),
         }
 
     def _request_from_history(self, entry: HistoryEntry, output_dir: str, use_archive: bool) -> DownloadRequest:
@@ -1533,6 +1691,10 @@ class YtDlpGuiApp:
             sponsorblock=bool(params.get("sponsorblock", self.config.sponsorblock)),
             cookies_browser=str(params.get("cookies_browser") or self.config.cookies_browser),
             download_archive=archive_path,
+            audio_language=str(params.get("audio_language") or "auto"),
+            audio_languages=[
+                str(x) for x in (params.get("audio_languages") or []) if isinstance(x, str)
+            ],
         )
 
     @staticmethod
@@ -1674,6 +1836,7 @@ class YtDlpGuiApp:
 
         mode = self.var_mode.get()
         archive_file = compute_archive_path(str(out_path), url, mode, self.config.download_playlist)
+        detected_langs = [t.code for t in self._video_info.audio_tracks] if self._video_info else []
 
         req = DownloadRequest(
             url=url,
@@ -1694,6 +1857,8 @@ class YtDlpGuiApp:
             sponsorblock=self.config.sponsorblock,
             cookies_browser=self.config.cookies_browser,
             download_archive=archive_file,
+            audio_language=self._selected_audio_lang_key,
+            audio_languages=detected_langs,
         )
 
         fmt_display = (
@@ -1784,6 +1949,7 @@ class YtDlpGuiApp:
         threading.Thread(target=_worker, daemon=True).start()
 
     def _start_binary_update(self, download_url: str, version_info: str = "") -> None:
+        self._active_task_kind = "update"
         self._set_busy(True, indeterminate=True)
         self.var_progress.set(0.0)
         self.var_metrics.set("")
@@ -1802,6 +1968,7 @@ class YtDlpGuiApp:
         threading.Thread(target=_worker, daemon=True).start()
 
     def _start_git_update(self, version_info: str = "") -> None:
+        self._active_task_kind = "update"
         self._set_busy(True, indeterminate=True)
         self.var_metrics.set("")
         self._set_status(
@@ -1816,6 +1983,7 @@ class YtDlpGuiApp:
         threading.Thread(target=_worker, daemon=True).start()
 
     def _start_zip_update(self, download_url: str, new_commit: str, version_info: str = "") -> None:
+        self._active_task_kind = "update"
         self._set_busy(True, indeterminate=True)
         self.var_progress.set(0.0)
         self.var_metrics.set("")
@@ -2148,6 +2316,8 @@ class YtDlpGuiApp:
             self.var_preview_meta.set(f"{info.uploader} · Süre: {info.duration_str}{extra}")
             self.var_preview_formats.set(info.formats_summary)
             self._refresh_quality_and_format_options()
+            self._refresh_audio_language_options()
+            self._set_download_button_state("ready")
             self._set_status("Medya bilgileri ve formatlar hazır.", is_success=True)
             self._append_log(f"Bilgi alındı: {info.title} ({info.duration_str}) | {info.formats_summary}")
 
@@ -2175,9 +2345,12 @@ class YtDlpGuiApp:
             self._record_download_history("Tamamlandı", filepath=filepath, keep_archive=False)
             if self._download_queue:
                 self._start_next_queued_download()
+            else:
+                self._set_download_button_state("done")
         elif kind == "task_error":
             was_download = self._active_task_kind == "download"
             self._active_task_kind = None
+            self._set_download_button_state("ready")
             self._set_busy(False, indeterminate=False)
             self.var_progress.set(0.0)
             self.var_metrics.set("")
@@ -2232,6 +2405,8 @@ class YtDlpGuiApp:
                 self._set_progress_mode(True)
                 self.var_metrics.set(f"{downloaded // 1024} KB")
         elif kind == "update_applied":
+            self._active_task_kind = None
+            self._set_download_button_state("ready")
             self._set_busy(False, indeterminate=False)
             apply_res: UpdateApplyResult = payload
             self._append_log(apply_res.message)
@@ -2279,6 +2454,7 @@ class YtDlpGuiApp:
 
         phase = data.get("phase")
         if phase == "downloading":
+            self._set_download_button_state("downloading")
             has_total = bool(data.get("has_total"))
             self._set_progress_mode(not has_total)
             percent = float(data.get("percent") or 0.0)
@@ -2289,11 +2465,13 @@ class YtDlpGuiApp:
             self._set_status(f"{pl_prefix}İndiriliyor...")
             self.var_metrics.set(f"%{percent:.1f} · {speed_str} · Kalan: {eta_str}")
         elif phase == "downloaded":
+            self._set_download_button_state("merging")
             self._set_progress_mode(False)
             self.var_progress.set(100.0)
             self._set_status(f"{pl_prefix}İndirme tamamlandı, son işlemler yapılıyor...")
             self.var_metrics.set("%100")
         elif phase == "postprocessing":
+            self._set_download_button_state("merging")
             self._set_progress_mode(True)
             self._set_status(f"{pl_prefix}FFmpeg ile işleniyor / birleştiriliyor...")
             self.var_metrics.set("")

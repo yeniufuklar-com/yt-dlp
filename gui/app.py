@@ -241,6 +241,131 @@ class ToolTip:
                 pass
 
 
+class PillTabBar(tk.Canvas):
+    """Oval (hap biçimli) modern sekme seçici çubuğu."""
+
+    def __init__(
+        self,
+        parent: tk.Widget,
+        tabs: list[tuple[str, str]],
+        active_font: tkfont.Font,
+        inactive_font: tkfont.Font,
+        on_select: Callable[[str], None],
+        bg_window: str = BG_WINDOW,
+        height: int = 36,
+    ) -> None:
+        self._tabs = list(tabs)
+        self._active_font = active_font
+        self._inactive_font = inactive_font
+        self._on_select = on_select
+        self._height = height
+        self._pad = 4
+        self._gap = 4
+        self._active_key = self._tabs[0][0] if self._tabs else ""
+        self._hover_key: str | None = None
+        self._tab_boxes: list[tuple[str, str, int, int]] = []
+
+        cursor_x = self._pad
+        for key, label in self._tabs:
+            pill_w = max(104, self._active_font.measure(label) + 38)
+            self._tab_boxes.append((key, label, cursor_x, cursor_x + pill_w))
+            cursor_x += pill_w + self._gap
+        self._total_w = max(120, cursor_x - self._gap + self._pad + 1)
+
+        super().__init__(
+            parent,
+            width=self._total_w,
+            height=self._height,
+            bg=bg_window,
+            highlightthickness=0,
+            bd=0,
+            cursor="hand2",
+        )
+        self.bind("<Button-1>", self._on_click)
+        self.bind("<Motion>", self._on_motion)
+        self.bind("<Leave>", self._on_leave)
+        self._redraw()
+
+    def select(self, key: str) -> None:
+        if key != self._active_key:
+            self._active_key = key
+            self._redraw()
+
+    def _hit_test(self, x: int, y: int) -> str | None:
+        if not (0 <= y <= self._height):
+            return None
+        for key, _label, x0, x1 in self._tab_boxes:
+            if x0 <= x <= x1:
+                return key
+        return None
+
+    def _on_click(self, event: Any) -> None:
+        key = self._hit_test(event.x, event.y)
+        if key and key != self._active_key:
+            self._active_key = key
+            self._redraw()
+            self._on_select(key)
+
+    def _on_motion(self, event: Any) -> None:
+        key = self._hit_test(event.x, event.y)
+        if key != self._hover_key:
+            self._hover_key = key
+            self._redraw()
+
+    def _on_leave(self, _event: Any = None) -> None:
+        if self._hover_key is not None:
+            self._hover_key = None
+            self._redraw()
+
+    def _draw_pill(
+        self, x0: int, y0: int, x1: int, y1: int, fill: str, outline: str = ""
+    ) -> None:
+        d = y1 - y0
+        r = d / 2.0
+        self.create_oval(x0, y0, x0 + d, y1, fill=fill, outline="")
+        self.create_oval(x1 - d, y0, x1, y1, fill=fill, outline="")
+        self.create_rectangle(x0 + r, y0, x1 - r, y1, fill=fill, outline="")
+        if outline:
+            self.create_arc(
+                x0, y0, x0 + d, y1, start=90, extent=180, style="arc", outline=outline, width=1
+            )
+            self.create_arc(
+                x1 - d, y0, x1, y1, start=-90, extent=180, style="arc", outline=outline, width=1
+            )
+            self.create_line(x0 + r, y0, x1 - r, y0, fill=outline, width=1)
+            self.create_line(x0 + r, y1, x1 - r, y1, fill=outline, width=1)
+
+    def _redraw(self) -> None:
+        self.delete("all")
+        # Dış kapsül çerçevesi
+        self._draw_pill(1, 1, self._total_w - 2, self._height - 2, fill="#E9EEF5", outline="#CBD5E1")
+
+        py0 = self._pad
+        py1 = self._height - 1 - self._pad
+        cy = (py0 + py1) / 2.0
+        for key, label, x0, x1 in self._tab_boxes:
+            is_selected = key == self._active_key
+            is_hovered = key == self._hover_key
+            if is_selected:
+                self._draw_pill(x0, py0, x1, py1, fill=ACCENT_BLUE, outline="#1D4ED8")
+                text_fg = "#FFFFFF"
+                font_use = self._active_font
+            elif is_hovered:
+                self._draw_pill(x0, py0, x1, py1, fill="#DCE5F0", outline="")
+                text_fg = "#1E293B"
+                font_use = self._inactive_font
+            else:
+                text_fg = "#475569"
+                font_use = self._inactive_font
+            self.create_text(
+                (x0 + x1) / 2.0,
+                cy,
+                text=label,
+                fill=text_fg,
+                font=font_use,
+            )
+
+
 class YtDlpGuiApp:
     """Ana MCD YouTube İndirici masaüstü arayüzü denetleyicisi."""
 
@@ -329,7 +454,7 @@ class YtDlpGuiApp:
         self.font_body = tkfont.Font(family=self.ui_font_name, size=10)
         self.font_small = tkfont.Font(family=self.ui_font_name, size=9)
         self.font_mono = tkfont.Font(family=self.mono_font_name, size=9)
-        self.font_tab_active = tkfont.Font(family=self.ui_font_name, size=11, weight="bold")
+        self.font_tab_active = tkfont.Font(family=self.ui_font_name, size=10, weight="bold")
         self.font_tab_inactive = tkfont.Font(family=self.ui_font_name, size=9, weight="normal")
 
         style.configure(".", font=self.font_body, background=BG_WINDOW, foreground=TEXT_PRIMARY)
@@ -342,24 +467,6 @@ class YtDlpGuiApp:
         style.configure("SmallCard.TLabel", background=BG_CARD, foreground=TEXT_PRIMARY, font=self.font_small)
         style.configure("Muted.TLabel", background=BG_CARD, foreground=TEXT_SECONDARY, font=self.font_small)
         style.configure("PreviewTitle.TLabel", background=BG_CARD, foreground=TEXT_PRIMARY, font=self.font_section)
-
-        style.configure("TNotebook", background=BG_WINDOW, borderwidth=0, tabmargins=(2, 4, 2, 0))
-        style.configure(
-            "TNotebook.Tab",
-            background="#E2E8F0",
-            foreground="#64748B",
-            font=self.font_tab_inactive,
-            padding=(14, 5),
-            borderwidth=0,
-        )
-        style.map(
-            "TNotebook.Tab",
-            background=[("selected", ACCENT_BLUE), ("active", "#CBD5E1")],
-            foreground=[("selected", "#FFFFFF"), ("active", TEXT_PRIMARY)],
-            font=[("selected", self.font_tab_active)],
-            padding=[("selected", (22, 9))],
-            expand=[("selected", [1, 3, 1, 0])],
-        )
 
         style.configure(
             "Card.TRadiobutton",
@@ -619,23 +726,49 @@ class YtDlpGuiApp:
         self.lbl_ffmpeg_badge.pack(side="left")
         self.lbl_ffmpeg_badge.bind("<Button-1>", lambda _e: self._show_ffmpeg_info())
 
-        # 2. Sekmeler (İndir | Geçmiş)
-        self.notebook = ttk.Notebook(container)
-        self.notebook.grid(row=1, column=0, sticky="nsew")
+        # 2. Sekmeler (Oval Hap Çubuğu: İndir | Geçmiş)
+        tabs_wrapper = ttk.Frame(container, style="App.TFrame")
+        tabs_wrapper.grid(row=1, column=0, sticky="nsew")
+        tabs_wrapper.columnconfigure(0, weight=1)
+        tabs_wrapper.rowconfigure(1, weight=1)
 
-        self.tab_download = ttk.Frame(self.notebook, style="App.TFrame", padding=(4, 10, 4, 4))
+        tab_header = ttk.Frame(tabs_wrapper, style="App.TFrame")
+        tab_header.grid(row=0, column=0, sticky="w", pady=(0, 6))
+        self.tab_bar = PillTabBar(
+            tab_header,
+            tabs=[("download", "İndir"), ("history", "Geçmiş (Son 20)")],
+            active_font=self.font_tab_active,
+            inactive_font=self.font_tab_inactive,
+            on_select=self._select_tab,
+            bg_window=BG_WINDOW,
+        )
+        self.tab_bar.pack(side="left")
+
+        self._tab_content = ttk.Frame(tabs_wrapper, style="App.TFrame")
+        self._tab_content.grid(row=1, column=0, sticky="nsew")
+        self._tab_content.columnconfigure(0, weight=1)
+        self._tab_content.rowconfigure(0, weight=1)
+
+        self.tab_download = ttk.Frame(self._tab_content, style="App.TFrame", padding=(4, 4, 4, 4))
         self.tab_download.columnconfigure(0, weight=1)
 
-        self.tab_history = ttk.Frame(self.notebook, style="App.TFrame", padding=(4, 10, 4, 4))
+        self.tab_history = ttk.Frame(self._tab_content, style="App.TFrame", padding=(4, 4, 4, 4))
         self.tab_history.columnconfigure(0, weight=1)
         self.tab_history.rowconfigure(0, weight=1)
 
-        self.notebook.add(self.tab_download, text="  İndir  ")
-        self.notebook.add(self.tab_history, text="  Geçmiş (Son 20)  ")
-
         self._build_download_tab(self.tab_download)
         self._build_history_tab(self.tab_history)
+        self._select_tab("download")
         self._setup_tooltips()
+
+    def _select_tab(self, key: str) -> None:
+        if key == "history":
+            self.tab_download.grid_remove()
+            self.tab_history.grid(row=0, column=0, sticky="nsew")
+        else:
+            self.tab_history.grid_remove()
+            self.tab_download.grid(row=0, column=0, sticky="nsew")
+        self.tab_bar.select("history" if key == "history" else "download")
 
     def _build_download_tab(self, parent: ttk.Frame) -> None:
         # 2a. Bağlantı Kartı
@@ -3138,7 +3271,7 @@ class YtDlpGuiApp:
         }
 
         outcome = self._enqueue_or_start_download(req, meta)
-        self.notebook.select(self.tab_download)
+        self._select_tab("download")
         if outcome == "duplicate":
             self._set_status("Bu iş zaten indiriliyor veya kuyrukta bekliyor.")
         elif outcome == "queued":
@@ -3169,7 +3302,7 @@ class YtDlpGuiApp:
             if params.get("playlist_items"):
                 self.var_playlist_items.set(str(params["playlist_items"]))
             self._refresh_advanced_controls()
-        self.notebook.select(self.tab_download)
+        self._select_tab("download")
         self._set_status("Geçmişten bağlantı yüklendi, bilgiler alınıyor...")
         self._schedule_auto_fetch(delay_ms=100)
 

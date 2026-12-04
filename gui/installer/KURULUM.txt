@@ -1,0 +1,36 @@
+MCD YouTube İndirici - Taşınabilir Kurulum Rehberi
+==================================================
+
+Bu paket hem Windows hem de Linux için yerel kurulum betikleri içerir.
+Kurulum sırasında istediğiniz klasör yolunu girebilir (ör. D:\Programlar\yt-dlp)
+veya boş bırakıp Enter'a basarak varsayılan konuma kurulum yapabilirsiniz.
+Her iki kurulum da Masaüstüne kısayol ekler.
+
+1. WINDOWS KURULUMU
+-------------------
+1. ZIP dosyasını bir klasöre çıkarın.
+2. Gereksinim: Python 3.11 veya üstü (https://www.python.org/downloads/
+   veya PowerShell: winget install -e --id Python.Python.3.12).
+3. "install_windows.bat" dosyasına çift tıklayın.
+4. Kurulum klasörü sorulur (Enter ile varsayılan: %LOCALAPPDATA%\yt-dlp-gui).
+5. Masaüstüne (D: gibi başka sürücüye taşınmış olsa dahi) ve Başlat Menüsüne
+   "MCD YouTube İndirici" kısayolu oluşturulur.
+
+2. LINUX KURULUMU
+-----------------
+1. ZIP dosyasını çıkarın.
+2. Gereksinim: Python 3.11+ ve python3-tk (Ubuntu/Debian: sudo apt install python3-tk).
+3. Terminalde klasörün içine girip şu komutu çalıştırın:
+     chmod +x install_linux.sh && ./install_linux.sh
+   (Varsayılan konum ~/.local/share/yt-dlp-gui; farklı klasör için yolu
+   yazın veya Enter ile geçin.)
+4. Masaüstüne "yt-dlp-gui.desktop" kısayolu, uygulama menüsüne kayıt ve
+   ~/.local/bin/yt-dlp-gui başlatıcısı eklenir.
+
+3. HIZLI GÜNCELLEME (FORK ÜZERİNDEN)
+------------------------------------
+- Arayüz sağ üstündeki "Güncelleme Kontrolü" düğmesine basarak
+  yeniufuklar-com/yt-dlp üzerindeki en son güncellemeleri git kurulu
+  olmadan otomatik indirip uygulayabilirsiniz.
+- Alternatif olarak kurulum klasöründeki "update.bat" (Windows) veya
+  "update.sh" (Linux) betiklerini çalıştırabilirsiniz.

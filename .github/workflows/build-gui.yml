@@ -1,0 +1,65 @@
+name: Build Portable GUI
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+  push:
+    tags:
+      - 'gui-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-gui:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact_name: yt-dlp-gui-windows
+            binary_src: dist/yt-dlp-gui.exe
+            binary_dst: dist/yt-dlp-gui-windows.exe
+          - os: ubuntu-latest
+            artifact_name: yt-dlp-gui-linux
+            binary_src: dist/yt-dlp-gui
+            binary_dst: dist/yt-dlp-gui-linux
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies and PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[default,curl-cffi]" pyinstaller
+
+      - name: Run GUI unit tests
+        run: python -m unittest gui/test_gui.py -v
+
+      - name: Build portable executable
+        run: python gui/build.py
+
+      - name: Rename binary for release
+        shell: bash
+        run: mv "${{ matrix.binary_src }}" "${{ matrix.binary_dst }}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.binary_dst }}
+
+      - name: Attach to GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.ref_name }}" "${{ matrix.binary_dst }}" --clobber

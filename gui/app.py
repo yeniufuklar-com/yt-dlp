@@ -1,0 +1,2234 @@
+"""MCD YouTube İndirici için çapraz platform, taşınabilir tkinter/ttk grafik arayüzü."""
+
+from __future__ import annotations
+
+import collections
+import ctypes
+import os
+import queue
+import subprocess
+import sys
+import threading
+import tkinter as tk
+import webbrowser
+from pathlib import Path
+from tkinter import filedialog, font as tkfont, messagebox, ttk
+from typing import Any
+
+from gui import APP_NAME, APP_VERSION, FORK_REPO
+from gui.backend import (
+    DownloadRequest,
+    PlaylistItem,
+    UserCancelledError,
+    VideoInfo,
+    compute_archive_path,
+    download_media,
+    fetch_video_info,
+    format_bytes,
+    format_playlist_range,
+    parse_playlist_range,
+    translate_error,
+)
+from gui.config import (
+    AppConfig,
+    find_ffmpeg,
+    get_app_dir,
+    get_repo_root,
+    load_config,
+    open_folder,
+    save_config,
+)
+from gui.history import (
+    HistoryEntry,
+    add_history_entry,
+    clear_history,
+    delete_history_entry,
+    load_history,
+    upsert_history_entry,
+)
+from gui.updater import (
+    UpdateApplyResult,
+    UpdateCheckResult,
+    apply_binary_update,
+    apply_git_update,
+    apply_zip_source_update,
+    check_for_updates,
+    check_fork_branch_updates,
+    check_git_updates,
+    get_install_mode,
+    is_frozen_app,
+)
+
+# Renk paleti (nötr açık tema)
+BG_WINDOW = "#F5F7FA"
+BG_CARD = "#FFFFFF"
+BORDER_CARD = "#E2E8F0"
+TEXT_PRIMARY = "#1F2937"
+TEXT_SECONDARY = "#6B7280"
+ACCENT_BLUE = "#2563EB"
+ACCENT_BLUE_HOVER = "#1D4ED8"
+ACCENT_BLUE_DISABLED = "#93C5FD"
+DANGER_RED = "#DC2626"
+DANGER_RED_HOVER = "#B91C1C"
+SUCCESS_GREEN = "#15803D"
+SUCCESS_BG = "#DCFCE7"
+WARNING_AMBER = "#B45309"
+WARNING_BG = "#FEF3C7"
+NEUTRAL_BTN = "#E5E7EB"
+NEUTRAL_BTN_HOVER = "#D1D5DB"
+
+VIDEO_QUALITY_LABELS: list[tuple[str, str]] = [
+    ("best", "En İyi Kalite"),
+    ("2160", "2160p (4K)"),
+    ("1440", "1440p (2K)"),
+    ("1080", "1080p (Full HD)"),
+    ("720", "720p (HD)"),
+    ("480", "480p"),
+    ("360", "360p"),
+]
+
+VIDEO_FORMAT_LABELS: list[tuple[str, str]] = [
+    ("mp4", "MP4 (Önerilen)"),
+    ("mkv", "MKV (Kayıpsız Kapsayıcı)"),
+    ("webm", "WEBM"),
+    ("original", "Orijinal (Otomatik)"),
+]
+
+AUDIO_FORMAT_LABELS: list[tuple[str, str]] = [
+    ("mp3", "MP3 (En İyi)"),
+    ("m4a", "M4A (En İyi)"),
+    ("opus", "OPUS (En İyi)"),
+    ("wav", "WAV (Kayıpsız)"),
+    ("flac", "FLAC (Kayıpsız)"),
+]
+
+BROWSER_COOKIE_LABELS: list[tuple[str, str]] = [
+    ("none", "Yok (Devre Dışı)"),
+    ("chrome", "Google Chrome"),
+    ("edge", "Microsoft Edge"),
+    ("firefox", "Mozilla Firefox"),
+    ("brave", "Brave"),
+    ("opera", "Opera"),
+    ("vivaldi", "Vivaldi"),
+]
+
+
+def _enable_windows_hidpi() -> None:
+    """Windows üzerinde bulanık yazı sorununu önlemek için HiDPI farkındalığını açar."""
+    if sys.platform != "win32":
+        return
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)  # type: ignore[attr-defined]
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()  # type: ignore[attr-defined]
+        except Exception:
+            pass
+
+
+def _pick_ui_font() -> tuple[str, str]:
+    """Platforma uygun temiz sans-serif ve monospace yazı tiplerini seçer."""
+    if sys.platform == "win32":
+        return "Segoe UI", "Consolas"
+    if sys.platform == "darwin":
+        return "Helvetica Neue", "Menlo"
+    return "DejaVu Sans", "DejaVu Sans Mono"
+
+
+class YtDlpGuiApp:
+    """Ana MCD YouTube İndirici masaüstü arayüzü denetleyicisi."""
+
+    def __init__(self, root: tk.Tk) -> None:
+        self.root = root
+        self.config: AppConfig = load_config()
+        self.ffmpeg_path: Path | None = find_ffmpeg()
+
+        self._event_queue: queue.Queue[tuple[str, Any]] = queue.Queue()
+        self._cancel_event = threading.Event()
+        self._worker_thread: threading.Thread | None = None
+        self._is_busy = False
+        self._is_indeterminate = False
+        self._active_task_kind: str | None = None
+        self._video_info: VideoInfo | None = None
+        self._active_download_meta: dict[str, Any] | None = None
+        self._auto_fetch_after_id: str | None = None
+        self._last_fetched_url: str = ""
+        self._playlist_entries: list[PlaylistItem] = []
+        self._playlist_selected_indices: set[int] | None = None
+        self._syncing_playlist_range = False
+        self._playlist_picker_win: tk.Toplevel | None = None
+        self._playlist_picker_vars: dict[int, tk.BooleanVar] = {}
+        self._playlist_picker_count_var: tk.StringVar | None = None
+        self._open_picker_after_fetch = False
+        self._download_queue: collections.deque[dict[str, Any]] = collections.deque()
+        self._history_entries: list[HistoryEntry] = load_history()
+
+        self.ui_font_name, self.mono_font_name = _pick_ui_font()
+        self._setup_window()
+        self._setup_styles()
+        self._init_variables()
+        self._build_ui()
+        self._apply_initial_state()
+
+        self.root.after(80, self._poll_queue)
+
+    def _setup_window(self) -> None:
+        self.root.title(APP_NAME)
+        self.root.configure(bg=BG_WINDOW)
+        self.root.minsize(680, 580)
+
+        width = 760
+        height = 670
+        if self.config.show_advanced:
+            height += 120
+        if self.config.show_log:
+            height += 130
+
+        if self.config.window_geometry:
+            self.root.geometry(self.config.window_geometry)
+        else:
+            screen_w = self.root.winfo_screenwidth()
+            screen_h = self.root.winfo_screenheight()
+            pos_x = max(0, (screen_w - width) // 2)
+            pos_y = max(0, (screen_h - min(height, screen_h - 60)) // 2)
+            self.root.geometry(f"{width}x{min(height, screen_h - 60)}+{pos_x}+{pos_y}")
+
+        self.root.columnconfigure(0, weight=1)
+        self.root.rowconfigure(0, weight=1)
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _setup_styles(self) -> None:
+        style = ttk.Style(self.root)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+
+        self.font_title = tkfont.Font(family=self.ui_font_name, size=15, weight="bold")
+        self.font_subtitle = tkfont.Font(family=self.ui_font_name, size=9)
+        self.font_section = tkfont.Font(family=self.ui_font_name, size=10, weight="bold")
+        self.font_body = tkfont.Font(family=self.ui_font_name, size=10)
+        self.font_small = tkfont.Font(family=self.ui_font_name, size=9)
+        self.font_mono = tkfont.Font(family=self.mono_font_name, size=9)
+
+        style.configure(".", font=self.font_body, background=BG_WINDOW, foreground=TEXT_PRIMARY)
+        style.configure("App.TFrame", background=BG_WINDOW)
+        style.configure("Card.TFrame", background=BG_CARD)
+        style.configure("Title.TLabel", background=BG_WINDOW, foreground=TEXT_PRIMARY, font=self.font_title)
+        style.configure("Subtitle.TLabel", background=BG_WINDOW, foreground=TEXT_SECONDARY, font=self.font_subtitle)
+        style.configure("Section.TLabel", background=BG_CARD, foreground=TEXT_PRIMARY, font=self.font_section)
+        style.configure("Card.TLabel", background=BG_CARD, foreground=TEXT_PRIMARY, font=self.font_body)
+        style.configure("SmallCard.TLabel", background=BG_CARD, foreground=TEXT_PRIMARY, font=self.font_small)
+        style.configure("Muted.TLabel", background=BG_CARD, foreground=TEXT_SECONDARY, font=self.font_small)
+        style.configure("PreviewTitle.TLabel", background=BG_CARD, foreground=TEXT_PRIMARY, font=self.font_section)
+
+        style.configure("TNotebook", background=BG_WINDOW, borderwidth=0)
+        style.configure("TNotebook.Tab", padding=(14, 6), font=self.font_small)
+
+        style.configure(
+            "Card.TRadiobutton",
+            background=BG_CARD,
+            foreground=TEXT_PRIMARY,
+            font=self.font_body,
+        )
+        style.map("Card.TRadiobutton", background=[("active", BG_CARD)])
+
+        style.configure(
+            "Card.TCheckbutton",
+            background=BG_CARD,
+            foreground=TEXT_PRIMARY,
+            font=self.font_small,
+        )
+        style.map("Card.TCheckbutton", background=[("active", BG_CARD)])
+
+        style.configure("TEntry", fieldbackground="#FFFFFF", foreground=TEXT_PRIMARY, padding=(8, 5))
+        style.configure("TCombobox", fieldbackground="#FFFFFF", foreground=TEXT_PRIMARY, padding=(8, 4))
+
+        style.configure(
+            "Primary.TButton",
+            background=ACCENT_BLUE,
+            foreground="#FFFFFF",
+            font=self.font_section,
+            padding=(16, 8),
+            borderwidth=0,
+        )
+        style.map(
+            "Primary.TButton",
+            background=[("disabled", ACCENT_BLUE_DISABLED), ("active", ACCENT_BLUE_HOVER)],
+            foreground=[("disabled", "#FFFFFF")],
+        )
+
+        style.configure(
+            "Danger.TButton",
+            background=DANGER_RED,
+            foreground="#FFFFFF",
+            font=self.font_body,
+            padding=(12, 8),
+            borderwidth=0,
+        )
+        style.map(
+            "Danger.TButton",
+            background=[("disabled", "#FCA5A5"), ("active", DANGER_RED_HOVER)],
+            foreground=[("disabled", "#FFFFFF")],
+        )
+
+        style.configure(
+            "Secondary.TButton",
+            background=NEUTRAL_BTN,
+            foreground=TEXT_PRIMARY,
+            font=self.font_small,
+            padding=(10, 5),
+            borderwidth=0,
+        )
+        style.map(
+            "Secondary.TButton",
+            background=[("disabled", "#F3F4F6"), ("active", NEUTRAL_BTN_HOVER)],
+            foreground=[("disabled", "#9CA3AF")],
+        )
+
+        style.configure(
+            "Link.TButton",
+            background=BG_WINDOW,
+            foreground=TEXT_SECONDARY,
+            font=self.font_small,
+            padding=(4, 4),
+            borderwidth=0,
+        )
+        style.map(
+            "Link.TButton",
+            background=[("active", BG_WINDOW)],
+            foreground=[("active", TEXT_PRIMARY)],
+        )
+
+        style.configure(
+            "Accent.Horizontal.TProgressbar",
+            troughcolor="#E5E7EB",
+            background=ACCENT_BLUE,
+            thickness=10,
+        )
+
+        style.configure(
+            "History.Treeview",
+            background="#FFFFFF",
+            fieldbackground="#FFFFFF",
+            foreground=TEXT_PRIMARY,
+            rowheight=26,
+            font=self.font_small,
+        )
+        style.configure("History.Treeview.Heading", font=self.font_small)
+
+    def _init_variables(self) -> None:
+        self.var_url = tk.StringVar()
+        self.var_mode = tk.StringVar(value=self.config.mode)
+        self.var_quality_label = tk.StringVar()
+        self.var_format_label = tk.StringVar()
+        self.var_output_dir = tk.StringVar(value=self.config.download_dir)
+        self.var_preview_title = tk.StringVar(
+            value="Bağlantı girip 'Bilgi Getir' ile önizleyebilir veya doğrudan indirebilirsiniz."
+        )
+        self.var_preview_meta = tk.StringVar(value="")
+        self.var_preview_formats = tk.StringVar(value="")
+        self.var_status = tk.StringVar(value="Hazır")
+        self.var_metrics = tk.StringVar(value="")
+        self.var_progress = tk.DoubleVar(value=0.0)
+        self.var_queue_info = tk.StringVar(value="")
+
+        # Ek Seçenekler değişkenleri
+        self.var_download_playlist = tk.BooleanVar(value=self.config.download_playlist)
+        self.var_playlist_items = tk.StringVar(value="")
+        self.var_download_subs = tk.BooleanVar(value=self.config.download_subs)
+        self.var_sub_langs = tk.StringVar(value=self.config.sub_langs)
+        self.var_embed_subs = tk.BooleanVar(value=self.config.embed_subs)
+        self.var_time_start = tk.StringVar(value="")
+        self.var_time_end = tk.StringVar(value="")
+        self.var_embed_metadata = tk.BooleanVar(value=self.config.embed_metadata)
+        self.var_sponsorblock = tk.BooleanVar(value=self.config.sponsorblock)
+        self.var_browser_label = tk.StringVar()
+
+        self._quality_label_to_key: dict[str, str] = {}
+        self._format_label_to_key: dict[str, str] = {}
+        self._browser_label_to_key = {lbl: key for key, lbl in BROWSER_COOKIE_LABELS}
+
+    def _make_card(self, parent: ttk.Frame) -> ttk.Frame:
+        outer = tk.Frame(parent, bg=BORDER_CARD, bd=0, highlightthickness=0)
+        inner = ttk.Frame(outer, style="Card.TFrame", padding=(14, 10))
+        inner.pack(fill="both", expand=True, padx=1, pady=1)
+        inner._outer_frame = outer  # type: ignore[attr-defined]
+        return inner
+
+    def _build_ui(self) -> None:
+        container = ttk.Frame(self.root, style="App.TFrame", padding=(16, 12, 16, 12))
+        container.grid(row=0, column=0, sticky="nsew")
+        container.columnconfigure(0, weight=1)
+        container.rowconfigure(1, weight=1)
+        self._main_container = container
+
+        # 1. Üst Bilgi (Header)
+        header = ttk.Frame(container, style="App.TFrame")
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        header.columnconfigure(0, weight=1)
+
+        title_col = ttk.Frame(header, style="App.TFrame")
+        title_col.grid(row=0, column=0, sticky="w")
+        ttk.Label(title_col, text=APP_NAME, style="Title.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(
+            title_col,
+            text=f"{FORK_REPO} · Sürüm {APP_VERSION}",
+            style="Subtitle.TLabel",
+        ).grid(row=1, column=0, sticky="w", pady=(1, 0))
+
+        badge_col = ttk.Frame(header, style="App.TFrame")
+        badge_col.grid(row=0, column=1, sticky="e")
+
+        self.btn_update = ttk.Button(
+            badge_col,
+            text="Güncelleme Kontrolü",
+            style="Secondary.TButton",
+            command=self._on_check_updates,
+        )
+        self.btn_update.pack(side="left", padx=(0, 8))
+
+        ffmpeg_ok = self.ffmpeg_path is not None
+        self.lbl_ffmpeg_badge = tk.Label(
+            badge_col,
+            text="FFmpeg Hazır" if ffmpeg_ok else "FFmpeg Yok (Bilgi)",
+            bg=SUCCESS_BG if ffmpeg_ok else WARNING_BG,
+            fg=SUCCESS_GREEN if ffmpeg_ok else WARNING_AMBER,
+            font=self.font_small,
+            padx=10,
+            pady=4,
+            cursor="hand2",
+        )
+        self.lbl_ffmpeg_badge.pack(side="left")
+        self.lbl_ffmpeg_badge.bind("<Button-1>", lambda _e: self._show_ffmpeg_info())
+
+        # 2. Sekmeler (İndir | Geçmiş)
+        self.notebook = ttk.Notebook(container)
+        self.notebook.grid(row=1, column=0, sticky="nsew")
+
+        self.tab_download = ttk.Frame(self.notebook, style="App.TFrame", padding=(4, 10, 4, 4))
+        self.tab_download.columnconfigure(0, weight=1)
+
+        self.tab_history = ttk.Frame(self.notebook, style="App.TFrame", padding=(4, 10, 4, 4))
+        self.tab_history.columnconfigure(0, weight=1)
+        self.tab_history.rowconfigure(0, weight=1)
+
+        self.notebook.add(self.tab_download, text="  İndir  ")
+        self.notebook.add(self.tab_history, text="  Geçmiş (Son 20)  ")
+
+        self._build_download_tab(self.tab_download)
+        self._build_history_tab(self.tab_history)
+
+    def _build_download_tab(self, parent: ttk.Frame) -> None:
+        # 2a. Bağlantı Kartı
+        url_card = self._make_card(parent)
+        url_card._outer_frame.grid(row=0, column=0, sticky="ew", pady=(0, 8))  # type: ignore[attr-defined]
+        url_card.columnconfigure(0, weight=1)
+
+        ttk.Label(url_card, text="Medya Bağlantısı (URL)", style="Section.TLabel").grid(
+            row=0, column=0, sticky="w", pady=(0, 6)
+        )
+
+        url_row = ttk.Frame(url_card, style="Card.TFrame")
+        url_row.grid(row=1, column=0, sticky="ew")
+        url_row.columnconfigure(0, weight=1)
+
+        self.entry_url = ttk.Entry(url_row, textvariable=self.var_url)
+        self.entry_url.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        self.entry_url.bind("<Return>", lambda _e: self._on_fetch_info())
+        self.entry_url.bind("<<Paste>>", self._on_url_entry_paste)
+        self.entry_url.bind("<Control-v>", self._on_url_entry_paste)
+        self.entry_url.bind("<Control-V>", self._on_url_entry_paste)
+        if sys.platform == "darwin":
+            self.entry_url.bind("<Command-v>", self._on_url_entry_paste)
+
+        self.btn_paste = ttk.Button(
+            url_row, text="Yapıştır", style="Secondary.TButton", command=self._on_paste_url
+        )
+        self.btn_paste.grid(row=0, column=1, padx=(0, 6))
+
+        self.btn_clear_url = ttk.Button(
+            url_row, text="Temizle", style="Secondary.TButton", command=self._on_clear_url
+        )
+        self.btn_clear_url.grid(row=0, column=2, padx=(0, 6))
+
+        self.btn_fetch = ttk.Button(
+            url_row, text="Bilgi Getir", style="Secondary.TButton", command=self._on_fetch_info
+        )
+        self.btn_fetch.grid(row=0, column=3)
+
+        preview_box = ttk.Frame(url_card, style="Card.TFrame")
+        preview_box.grid(row=2, column=0, sticky="ew", pady=(8, 0))
+        preview_box.columnconfigure(0, weight=1)
+
+        self.lbl_preview_title = ttk.Label(
+            preview_box,
+            textvariable=self.var_preview_title,
+            style="Muted.TLabel",
+            wraplength=670,
+        )
+        self.lbl_preview_title.grid(row=0, column=0, sticky="w")
+
+        self.lbl_preview_meta = ttk.Label(
+            preview_box, textvariable=self.var_preview_meta, style="Muted.TLabel"
+        )
+        self.lbl_preview_meta.grid(row=1, column=0, sticky="w", pady=(2, 0))
+
+        self.lbl_preview_formats = ttk.Label(
+            preview_box,
+            textvariable=self.var_preview_formats,
+            style="Muted.TLabel",
+            wraplength=670,
+        )
+        self.lbl_preview_formats.grid(row=2, column=0, sticky="w", pady=(2, 0))
+
+        # 2b. İndirme Ayarları Kartı
+        settings_card = self._make_card(parent)
+        settings_card._outer_frame.grid(row=1, column=0, sticky="ew", pady=(0, 8))  # type: ignore[attr-defined]
+        settings_card.columnconfigure(1, weight=1)
+
+        ttk.Label(settings_card, text="İndirme Ayarları", style="Section.TLabel").grid(
+            row=0, column=0, columnspan=3, sticky="w", pady=(0, 8)
+        )
+
+        ttk.Label(settings_card, text="Tür:", style="Card.TLabel").grid(
+            row=1, column=0, sticky="w", padx=(0, 10), pady=(0, 6)
+        )
+        mode_row = ttk.Frame(settings_card, style="Card.TFrame")
+        mode_row.grid(row=1, column=1, columnspan=2, sticky="ew", pady=(0, 6))
+
+        self.rb_video = ttk.Radiobutton(
+            mode_row,
+            text="Video",
+            value="video",
+            variable=self.var_mode,
+            style="Card.TRadiobutton",
+            command=self._on_mode_changed,
+        )
+        self.rb_video.grid(row=0, column=0, padx=(0, 16))
+
+        self.rb_audio = ttk.Radiobutton(
+            mode_row,
+            text="Sadece Ses",
+            value="audio",
+            variable=self.var_mode,
+            style="Card.TRadiobutton",
+            command=self._on_mode_changed,
+        )
+        self.rb_audio.grid(row=0, column=1)
+
+        ttk.Label(settings_card, text="Kalite:", style="Card.TLabel").grid(
+            row=2, column=0, sticky="w", padx=(0, 10), pady=(0, 6)
+        )
+        qf_row = ttk.Frame(settings_card, style="Card.TFrame")
+        qf_row.grid(row=2, column=1, columnspan=2, sticky="ew", pady=(0, 6))
+        qf_row.columnconfigure(0, weight=3)
+        qf_row.columnconfigure(2, weight=2)
+
+        self.combo_quality = ttk.Combobox(
+            qf_row, textvariable=self.var_quality_label, state="readonly", width=26
+        )
+        self.combo_quality.grid(row=0, column=0, sticky="ew", padx=(0, 12))
+        self.combo_quality.bind("<<ComboboxSelected>>", self._on_quality_selected)
+
+        ttk.Label(qf_row, text="Kayıt Formatı:", style="Card.TLabel").grid(
+            row=0, column=1, padx=(0, 8), sticky="e"
+        )
+        self.combo_format = ttk.Combobox(
+            qf_row, textvariable=self.var_format_label, state="readonly", width=22
+        )
+        self.combo_format.grid(row=0, column=2, sticky="ew")
+        self.combo_format.bind("<<ComboboxSelected>>", self._on_format_selected)
+
+        ttk.Label(settings_card, text="Klasör:", style="Card.TLabel").grid(
+            row=3, column=0, sticky="w", padx=(0, 10)
+        )
+        self.entry_dir = ttk.Entry(settings_card, textvariable=self.var_output_dir)
+        self.entry_dir.grid(row=3, column=1, sticky="ew", padx=(0, 6))
+
+        dir_btns = ttk.Frame(settings_card, style="Card.TFrame")
+        dir_btns.grid(row=3, column=2, sticky="e")
+
+        self.btn_browse = ttk.Button(
+            dir_btns, text="Gözat...", style="Secondary.TButton", command=self._on_browse_dir
+        )
+        self.btn_browse.pack(side="left", padx=(0, 6))
+        self.btn_open_dir = ttk.Button(
+            dir_btns, text="Klasörü Aç", style="Secondary.TButton", command=self._on_open_dir
+        )
+        self.btn_open_dir.pack(side="left")
+
+        # 2c. Açılır/Kapanır Ek Seçenekler
+        adv_bar = ttk.Frame(parent, style="App.TFrame")
+        adv_bar.grid(row=2, column=0, sticky="ew", pady=(0, 4))
+        self.btn_toggle_advanced = ttk.Button(
+            adv_bar,
+            text="▸ Ek Seçenekler (Liste, Altyazı, Kesit, SponsorBlock, Çerez)",
+            style="Link.TButton",
+            command=self._on_toggle_advanced,
+        )
+        self.btn_toggle_advanced.pack(side="left")
+
+        self.advanced_card = self._make_card(parent)
+        self.advanced_card.columnconfigure(1, weight=1)
+
+        # Satır 0: Oynatma Listesi
+        self.chk_playlist = ttk.Checkbutton(
+            self.advanced_card,
+            text="Oynatma listesini indir",
+            variable=self.var_download_playlist,
+            style="Card.TCheckbutton",
+            command=self._on_playlist_checkbox_toggled,
+        )
+        self.chk_playlist.grid(row=0, column=0, sticky="w", pady=(0, 6), padx=(0, 10))
+
+        pl_right = ttk.Frame(self.advanced_card, style="Card.TFrame")
+        pl_right.grid(row=0, column=1, sticky="ew", pady=(0, 6))
+        self._pl_right_frame = pl_right
+        ttk.Label(pl_right, text="Aralık (ör. 1-10):", style="SmallCard.TLabel").pack(side="left", padx=(0, 6))
+        self.entry_playlist_items = ttk.Entry(pl_right, textvariable=self.var_playlist_items, width=12)
+        self.entry_playlist_items.pack(side="left")
+        self.entry_playlist_items.bind("<KeyRelease>", self._on_playlist_items_edited)
+        self.entry_playlist_items.bind("<FocusOut>", self._on_playlist_items_edited)
+        self.btn_playlist_picker = ttk.Button(
+            pl_right,
+            text="Videoları Seç ▾",
+            style="Secondary.TButton",
+            command=self._on_open_playlist_picker,
+        )
+        self.lbl_playlist_hint = ttk.Label(
+            pl_right, text="(her video/liste kendi klasörüne kaydedilir)", style="Muted.TLabel"
+        )
+        self.lbl_playlist_hint.pack(side="left", padx=(8, 0))
+
+        # Satır 1: Altyazı
+        self.chk_subs = ttk.Checkbutton(
+            self.advanced_card,
+            text="Altyazı indir (oto dahil)",
+            variable=self.var_download_subs,
+            style="Card.TCheckbutton",
+            command=self._refresh_advanced_controls,
+        )
+        self.chk_subs.grid(row=1, column=0, sticky="w", pady=(0, 6), padx=(0, 10))
+
+        subs_right = ttk.Frame(self.advanced_card, style="Card.TFrame")
+        subs_right.grid(row=1, column=1, sticky="ew", pady=(0, 6))
+        ttk.Label(subs_right, text="Dil:", style="SmallCard.TLabel").pack(side="left", padx=(0, 6))
+        self.combo_sub_langs = ttk.Combobox(
+            subs_right,
+            textvariable=self.var_sub_langs,
+            values=["tr,en", "tr", "en", "all"],
+            width=10,
+        )
+        self.combo_sub_langs.pack(side="left", padx=(0, 10))
+        self.chk_embed_subs = ttk.Checkbutton(
+            subs_right,
+            text="Videoya göm (FFmpeg)",
+            variable=self.var_embed_subs,
+            style="Card.TCheckbutton",
+        )
+        self.chk_embed_subs.pack(side="left")
+
+        # Satır 2: Zaman Aralığı (Kesit)
+        ttk.Label(self.advanced_card, text="Zaman Aralığı (Kesit):", style="SmallCard.TLabel").grid(
+            row=2, column=0, sticky="w", pady=(0, 6), padx=(0, 10)
+        )
+        time_right = ttk.Frame(self.advanced_card, style="Card.TFrame")
+        time_right.grid(row=2, column=1, sticky="ew", pady=(0, 6))
+        ttk.Label(time_right, text="Başlangıç:", style="SmallCard.TLabel").pack(side="left", padx=(0, 4))
+        self.entry_time_start = ttk.Entry(time_right, textvariable=self.var_time_start, width=9)
+        self.entry_time_start.pack(side="left", padx=(0, 10))
+        ttk.Label(time_right, text="Bitiş:", style="SmallCard.TLabel").pack(side="left", padx=(0, 4))
+        self.entry_time_end = ttk.Entry(time_right, textvariable=self.var_time_end, width=9)
+        self.entry_time_end.pack(side="left")
+        ttk.Label(time_right, text="(DD:SS, ör. 01:30 - 03:00)", style="Muted.TLabel").pack(
+            side="left", padx=(8, 0)
+        )
+
+        # Satır 3: Metadata/Kapak + SponsorBlock + Çerez
+        self.chk_metadata = ttk.Checkbutton(
+            self.advanced_card,
+            text="Kapak resmi ve metadata göm",
+            variable=self.var_embed_metadata,
+            style="Card.TCheckbutton",
+        )
+        self.chk_metadata.grid(row=3, column=0, sticky="w", padx=(0, 10))
+
+        extra_right = ttk.Frame(self.advanced_card, style="Card.TFrame")
+        extra_right.grid(row=3, column=1, sticky="ew")
+        self.chk_sponsorblock = ttk.Checkbutton(
+            extra_right,
+            text="SponsorBlock (sponsorları kes)",
+            variable=self.var_sponsorblock,
+            style="Card.TCheckbutton",
+        )
+        self.chk_sponsorblock.pack(side="left", padx=(0, 12))
+        ttk.Label(extra_right, text="Çerez:", style="SmallCard.TLabel").pack(side="left", padx=(0, 4))
+        self.combo_browser = ttk.Combobox(
+            extra_right,
+            textvariable=self.var_browser_label,
+            values=[lbl for _, lbl in BROWSER_COOKIE_LABELS],
+            state="readonly",
+            width=16,
+        )
+        self.combo_browser.pack(side="left")
+
+        # 2d. Eylem ve İlerleme Kartı
+        progress_card = self._make_card(parent)
+        progress_card._outer_frame.grid(row=4, column=0, sticky="ew", pady=(0, 6))  # type: ignore[attr-defined]
+        progress_card.columnconfigure(0, weight=1)
+
+        action_row = ttk.Frame(progress_card, style="Card.TFrame")
+        action_row.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        action_row.columnconfigure(0, weight=1)
+
+        self.btn_download = ttk.Button(
+            action_row, text="İndirmeyi Başlat", style="Primary.TButton", command=self._on_download
+        )
+        self.btn_download.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+
+        self.btn_cancel = ttk.Button(
+            action_row, text="İptal Et", style="Danger.TButton", command=self._on_cancel, state="disabled"
+        )
+        self.btn_cancel.grid(row=0, column=1)
+
+        self.progress_bar = ttk.Progressbar(
+            progress_card,
+            variable=self.var_progress,
+            maximum=100.0,
+            mode="determinate",
+            style="Accent.Horizontal.TProgressbar",
+        )
+        self.progress_bar.grid(row=1, column=0, sticky="ew", pady=(0, 6))
+
+        status_row = ttk.Frame(progress_card, style="Card.TFrame")
+        status_row.grid(row=2, column=0, sticky="ew")
+        status_row.columnconfigure(0, weight=1)
+
+        self.lbl_status = ttk.Label(
+            status_row, textvariable=self.var_status, style="Card.TLabel", wraplength=470
+        )
+        self.lbl_status.grid(row=0, column=0, sticky="w")
+
+        self.lbl_metrics = ttk.Label(status_row, textvariable=self.var_metrics, style="Muted.TLabel")
+        self.lbl_metrics.grid(row=0, column=1, sticky="e")
+
+        self.queue_row = ttk.Frame(progress_card, style="Card.TFrame")
+        self.queue_row.columnconfigure(0, weight=1)
+        self.lbl_queue_info = ttk.Label(
+            self.queue_row,
+            textvariable=self.var_queue_info,
+            style="SmallCard.TLabel",
+            foreground=ACCENT_BLUE,
+        )
+        self.lbl_queue_info.grid(row=0, column=0, sticky="w")
+        self.btn_clear_queue = ttk.Button(
+            self.queue_row,
+            text="Kuyruğu Temizle",
+            style="Secondary.TButton",
+            command=self._on_clear_queue,
+        )
+        self.btn_clear_queue.grid(row=0, column=1, sticky="e", padx=(8, 0))
+
+        # 2e. Açılır/Kapanır Ayrıntılı Günlük Çekmecesi
+        log_bar = ttk.Frame(parent, style="App.TFrame")
+        log_bar.grid(row=5, column=0, sticky="ew")
+        log_bar.columnconfigure(0, weight=1)
+
+        self.btn_toggle_log = ttk.Button(
+            log_bar,
+            text="▸ Ayrıntılı Günlüğü Göster",
+            style="Link.TButton",
+            command=self._on_toggle_log,
+        )
+        self.btn_toggle_log.grid(row=0, column=0, sticky="w")
+
+        self.log_actions = ttk.Frame(log_bar, style="App.TFrame")
+        self.btn_copy_log = ttk.Button(
+            self.log_actions, text="Kopyala", style="Secondary.TButton", command=self._on_copy_log
+        )
+        self.btn_copy_log.pack(side="left", padx=(0, 6))
+        self.btn_clear_log = ttk.Button(
+            self.log_actions, text="Temizle", style="Secondary.TButton", command=self._on_clear_log
+        )
+        self.btn_clear_log.pack(side="left")
+
+        self.log_frame = tk.Frame(parent, bg=BORDER_CARD, bd=0, highlightthickness=0)
+        log_inner = ttk.Frame(self.log_frame, style="Card.TFrame", padding=6)
+        log_inner.pack(fill="both", expand=True, padx=1, pady=1)
+        log_inner.columnconfigure(0, weight=1)
+        log_inner.rowconfigure(0, weight=1)
+
+        self.txt_log = tk.Text(
+            log_inner,
+            height=8,
+            wrap="word",
+            font=self.font_mono,
+            bg="#0F172A",
+            fg="#E2E8F0",
+            insertbackground="#E2E8F0",
+            relief="flat",
+            state="disabled",
+            padx=8,
+            pady=6,
+        )
+        self.txt_log.grid(row=0, column=0, sticky="nsew")
+
+        log_scroll = ttk.Scrollbar(log_inner, orient="vertical", command=self.txt_log.yview)
+        log_scroll.grid(row=0, column=1, sticky="ns")
+        self.txt_log.configure(yscrollcommand=log_scroll.set)
+
+    def _build_history_tab(self, parent: ttk.Frame) -> None:
+        card = self._make_card(parent)
+        card._outer_frame.grid(row=0, column=0, sticky="nsew")  # type: ignore[attr-defined]
+        card.columnconfigure(0, weight=1)
+        card.rowconfigure(1, weight=1)
+
+        ttk.Label(card, text="Son 20 İndirme Geçmişi", style="Section.TLabel").grid(
+            row=0, column=0, sticky="w", pady=(0, 8)
+        )
+
+        tree_frame = ttk.Frame(card, style="Card.TFrame")
+        tree_frame.grid(row=1, column=0, sticky="nsew")
+        tree_frame.columnconfigure(0, weight=1)
+        tree_frame.rowconfigure(0, weight=1)
+
+        self.tree_history = ttk.Treeview(
+            tree_frame,
+            columns=("time", "title", "format", "status"),
+            show="headings",
+            selectmode="browse",
+            style="History.Treeview",
+        )
+        self.tree_history.heading("time", text="Tarih")
+        self.tree_history.heading("title", text="Başlık")
+        self.tree_history.heading("format", text="Biçim")
+        self.tree_history.heading("status", text="Durum")
+
+        self.tree_history.column("time", width=118, minwidth=105, stretch=False)
+        self.tree_history.column("title", width=360, minwidth=200, stretch=True)
+        self.tree_history.column("format", width=95, minwidth=80, stretch=False)
+        self.tree_history.column("status", width=95, minwidth=80, stretch=False)
+
+        self.tree_history.tag_configure("done", foreground=SUCCESS_GREEN)
+        self.tree_history.tag_configure("cancelled", foreground=WARNING_AMBER)
+        self.tree_history.tag_configure("error", foreground=DANGER_RED)
+
+        self.tree_history.grid(row=0, column=0, sticky="nsew")
+        self.tree_history.bind("<Double-1>", lambda _e: self._on_history_activate())
+
+        scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=self.tree_history.yview)
+        scroll.grid(row=0, column=1, sticky="ns")
+        self.tree_history.configure(yscrollcommand=scroll.set)
+
+        btn_row = ttk.Frame(card, style="Card.TFrame")
+        btn_row.grid(row=2, column=0, sticky="ew", pady=(10, 0))
+
+        ttk.Button(
+            btn_row,
+            text="Devam Et / Kuyruğa Ekle",
+            style="Primary.TButton",
+            command=self._on_history_resume_or_queue,
+        ).pack(side="left", padx=(0, 6))
+        ttk.Button(
+            btn_row,
+            text="URL'yi Yükle",
+            style="Secondary.TButton",
+            command=self._on_history_load_url,
+        ).pack(side="left", padx=(0, 6))
+        ttk.Button(
+            btn_row,
+            text="Klasörü Aç",
+            style="Secondary.TButton",
+            command=self._on_history_open_dir,
+        ).pack(side="left", padx=(0, 6))
+        ttk.Button(
+            btn_row,
+            text="Seçiliyi Sil",
+            style="Secondary.TButton",
+            command=self._on_history_delete,
+        ).pack(side="left", padx=(0, 6))
+        ttk.Button(
+            btn_row,
+            text="Tümünü Temizle",
+            style="Secondary.TButton",
+            command=self._on_history_clear,
+        ).pack(side="right")
+
+    def _apply_initial_state(self) -> None:
+        browser_lbl = next(
+            (lbl for key, lbl in BROWSER_COOKIE_LABELS if key == self.config.cookies_browser),
+            BROWSER_COOKIE_LABELS[0][1],
+        )
+        self.var_browser_label.set(browser_lbl)
+        self._refresh_quality_and_format_options()
+        self._apply_advanced_visibility(self.config.show_advanced)
+        self._refresh_advanced_controls()
+        self._apply_log_visibility(self.config.show_log, resize=False)
+        self._refresh_history_tree()
+        self.entry_url.focus_set()
+
+        if self.ffmpeg_path:
+            self._append_log(f"FFmpeg bulundu: {self.ffmpeg_path}")
+        else:
+            self._append_log(
+                "FFmpeg bulunamadı. Tek dosya MP4/WEBM indirmeleri çalışır; yüksek çözünürlük birleştirme, "
+                "MKV paketleme, zaman aralığı kesme, SponsorBlock ve MP3/WAV/FLAC için FFmpeg gerekir."
+            )
+
+    def _refresh_quality_and_format_options(self) -> None:
+        mode = self.var_mode.get()
+        if mode == "audio":
+            best_audio = self._video_info.best_audio_bytes if self._video_info else None
+            audio_label = f"En İyi Ses (~{format_bytes(best_audio)})" if best_audio else "En İyi Ses"
+            self._quality_label_to_key = {audio_label: "best"}
+            self.combo_quality["values"] = [audio_label]
+            self.var_quality_label.set(audio_label)
+            if not self._is_busy:
+                self.combo_quality.configure(state="disabled")
+
+            fmt_pairs = AUDIO_FORMAT_LABELS
+            selected_fmt = self.config.audio_format
+        else:
+            if not self._is_busy:
+                self.combo_quality.configure(state="readonly")
+
+            if self._video_info and self._video_info.quality_options:
+                best_est = self._video_info.best_video_bytes
+                best_label = f"En İyi Kalite (~{format_bytes(best_est)})" if best_est else "En İyi Kalite"
+                pairs: list[tuple[str, str]] = [("best", best_label)]
+                for opt in self._video_info.quality_options:
+                    pairs.append((str(opt.height), opt.label))
+            else:
+                pairs = VIDEO_QUALITY_LABELS
+
+            selected_key = self.config.video_quality
+            valid_keys = {k for k, _ in pairs}
+            if selected_key not in valid_keys:
+                selected_key = "best"
+
+            self._quality_label_to_key = {label: key for key, label in pairs}
+            q_labels = [label for _, label in pairs]
+            self.combo_quality["values"] = q_labels
+            self.var_quality_label.set(
+                next((label for key, label in pairs if key == selected_key), q_labels[0])
+            )
+
+            fmt_pairs = VIDEO_FORMAT_LABELS
+            selected_fmt = self.config.video_format
+
+        self._format_label_to_key = {label: key for key, label in fmt_pairs}
+        f_labels = [label for _, label in fmt_pairs]
+        self.combo_format["values"] = f_labels
+        self.var_format_label.set(
+            next((label for key, label in fmt_pairs if key == selected_fmt), f_labels[0])
+        )
+
+    def _refresh_advanced_controls(self) -> None:
+        if self._is_busy:
+            return
+        pl_enabled = bool(self.var_download_playlist.get())
+        self.entry_playlist_items.configure(state="normal" if pl_enabled else "disabled")
+        if pl_enabled:
+            self.btn_playlist_picker.configure(state="normal")
+            if not self.btn_playlist_picker.winfo_manager():
+                self.btn_playlist_picker.pack(side="left", padx=(6, 0), after=self.entry_playlist_items)
+        else:
+            if self.btn_playlist_picker.winfo_manager():
+                self.btn_playlist_picker.pack_forget()
+            self._close_playlist_picker()
+        self._update_playlist_picker_button_label()
+
+        sub_state = "normal" if self.var_download_subs.get() else "disabled"
+        self.combo_sub_langs.configure(state=sub_state)
+        self.chk_embed_subs.configure(state=sub_state)
+
+    def _reset_loaded_media_state(self) -> None:
+        self._video_info = None
+        self._last_fetched_url = ""
+        self._playlist_entries = []
+        self._playlist_selected_indices = None
+        self._open_picker_after_fetch = False
+        self._close_playlist_picker()
+        self.var_preview_meta.set("")
+        self.var_preview_formats.set("")
+        self._update_playlist_picker_button_label()
+        self._refresh_quality_and_format_options()
+
+    def _on_playlist_checkbox_toggled(self) -> None:
+        self._refresh_advanced_controls()
+        if not self.var_download_playlist.get() or self._is_busy:
+            return
+        url = self.var_url.get().strip()
+        if not url.startswith(("http://", "https://")):
+            return
+        needs_fetch = (
+            not self._video_info
+            or self._video_info.url != url
+            or not self._playlist_entries
+        )
+        if needs_fetch:
+            self._start_fetch_info(include_playlist=True, auto=True)
+
+    def _update_playlist_picker_button_label(self) -> None:
+        if self._playlist_entries:
+            total = len(self._playlist_entries)
+            selected = (
+                total
+                if self._playlist_selected_indices is None
+                else len(self._playlist_selected_indices)
+            )
+            self.btn_playlist_picker.configure(text=f"Videoları Seç ({selected}/{total}) ▾")
+        else:
+            self.btn_playlist_picker.configure(text="Videoları Seç ▾")
+
+    def _on_open_playlist_picker(self) -> None:
+        if self._is_busy:
+            return
+        if self._playlist_picker_win is not None and self._playlist_picker_win.winfo_exists():
+            self._close_playlist_picker()
+            return
+        url = self._validate_url()
+        if not url:
+            return
+        if not self._video_info or self._video_info.url != url or not self._playlist_entries:
+            self._open_picker_after_fetch = True
+            self._start_fetch_info(include_playlist=True)
+            return
+        self._show_playlist_picker_popup()
+
+    def _close_playlist_picker(self) -> None:
+        win = self._playlist_picker_win
+        self._playlist_picker_win = None
+        self._playlist_picker_vars.clear()
+        self._playlist_picker_count_var = None
+        if win is not None:
+            try:
+                if win.winfo_exists():
+                    win.destroy()
+            except tk.TclError:
+                pass
+
+    def _show_playlist_picker_popup(self) -> None:
+        self._close_playlist_picker()
+        if not self._playlist_entries:
+            return
+
+        valid_indices = {item.index for item in self._playlist_entries}
+        max_idx = max(valid_indices)
+        if self._playlist_selected_indices is None:
+            parsed = parse_playlist_range(self.var_playlist_items.get(), max_idx)
+            self._playlist_selected_indices = parsed & valid_indices
+
+        win = tk.Toplevel(self.root)
+        self._playlist_picker_win = win
+        win.transient(self.root)
+        win.title(f"Listedeki Videoları Seç ({len(self._playlist_entries)} video)")
+        win.configure(bg=BG_WINDOW)
+        win.minsize(440, 280)
+
+        popup_w = 520
+        popup_h = min(440, max(280, 120 + len(self._playlist_entries) * 28))
+        self.btn_playlist_picker.update_idletasks()
+        anchor_x = self.btn_playlist_picker.winfo_rootx()
+        anchor_y = self.btn_playlist_picker.winfo_rooty() + self.btn_playlist_picker.winfo_height() + 4
+        screen_w = self.root.winfo_screenwidth()
+        screen_h = self.root.winfo_screenheight()
+        pos_x = max(20, min(anchor_x, screen_w - popup_w - 20))
+        pos_y = max(20, min(anchor_y, screen_h - popup_h - 40))
+        win.geometry(f"{popup_w}x{popup_h}+{pos_x}+{pos_y}")
+
+        win.columnconfigure(0, weight=1)
+        win.rowconfigure(1, weight=1)
+
+        top_bar = ttk.Frame(win, style="Card.TFrame", padding=(10, 8))
+        top_bar.grid(row=0, column=0, sticky="ew")
+        ttk.Button(
+            top_bar,
+            text="Hepsini Seç",
+            style="Secondary.TButton",
+            command=self._playlist_select_all,
+        ).pack(side="left", padx=(0, 6))
+        ttk.Button(
+            top_bar,
+            text="Hepsini Kaldır",
+            style="Secondary.TButton",
+            command=self._playlist_deselect_all,
+        ).pack(side="left")
+
+        count_var = tk.StringVar()
+        self._playlist_picker_count_var = count_var
+        ttk.Label(top_bar, textvariable=count_var, style="SmallCard.TLabel").pack(side="right")
+
+        list_wrap = ttk.Frame(win, style="Card.TFrame", padding=(8, 4))
+        list_wrap.grid(row=1, column=0, sticky="nsew")
+        list_wrap.columnconfigure(0, weight=1)
+        list_wrap.rowconfigure(0, weight=1)
+
+        canvas = tk.Canvas(list_wrap, bg=BG_CARD, highlightthickness=0, bd=0)
+        canvas.grid(row=0, column=0, sticky="nsew")
+        vscroll = ttk.Scrollbar(list_wrap, orient="vertical", command=canvas.yview)
+        vscroll.grid(row=0, column=1, sticky="ns")
+        canvas.configure(yscrollcommand=vscroll.set)
+
+        inner = ttk.Frame(canvas, style="Card.TFrame", padding=(4, 4))
+        inner_win = canvas.create_window((0, 0), window=inner, anchor="nw")
+
+        inner.bind(
+            "<Configure>",
+            lambda _e: canvas.configure(scrollregion=canvas.bbox("all")),
+        )
+        canvas.bind(
+            "<Configure>",
+            lambda e: canvas.itemconfigure(inner_win, width=e.width),
+        )
+
+        def _on_mousewheel(event: Any) -> None:
+            if not canvas.winfo_exists():
+                return
+            if getattr(event, "num", None) == 4:
+                canvas.yview_scroll(-1, "units")
+            elif getattr(event, "num", None) == 5:
+                canvas.yview_scroll(1, "units")
+            elif getattr(event, "delta", 0):
+                canvas.yview_scroll(int(-1 * (event.delta / 120)) or (-1 if event.delta > 0 else 1), "units")
+
+        def _bind_wheel(_e: Any) -> None:
+            canvas.bind_all("<MouseWheel>", _on_mousewheel)
+            canvas.bind_all("<Button-4>", _on_mousewheel)
+            canvas.bind_all("<Button-5>", _on_mousewheel)
+
+        def _unbind_wheel(_e: Any = None) -> None:
+            try:
+                canvas.unbind_all("<MouseWheel>")
+                canvas.unbind_all("<Button-4>")
+                canvas.unbind_all("<Button-5>")
+            except tk.TclError:
+                pass
+
+        canvas.bind("<Enter>", _bind_wheel)
+        canvas.bind("<Leave>", _unbind_wheel)
+
+        self._playlist_picker_vars.clear()
+        selected_set = self._playlist_selected_indices or set()
+        for item in self._playlist_entries:
+            var = tk.BooleanVar(value=(item.index in selected_set))
+            self._playlist_picker_vars[item.index] = var
+            dur_suffix = f" ({item.duration_str})" if item.duration_str else ""
+            cb_text = f"{item.index:02d}. {item.title}{dur_suffix}"
+            cb = ttk.Checkbutton(
+                inner,
+                text=cb_text,
+                variable=var,
+                style="Card.TCheckbutton",
+                command=self._sync_selection_to_range_entry,
+            )
+            cb.pack(fill="x", anchor="w", pady=2)
+
+        bottom_bar = ttk.Frame(win, style="Card.TFrame", padding=(10, 8))
+        bottom_bar.grid(row=2, column=0, sticky="ew")
+        ttk.Button(
+            bottom_bar,
+            text="Tamam",
+            style="Primary.TButton",
+            command=self._close_playlist_picker,
+        ).pack(side="right")
+
+        def _handle_close(_e: Any = None) -> None:
+            _unbind_wheel()
+            self._close_playlist_picker()
+
+        win.bind("<Escape>", _handle_close)
+        win.protocol("WM_DELETE_WINDOW", _handle_close)
+        self._update_playlist_picker_counters()
+
+    def _update_playlist_picker_counters(self) -> None:
+        total = len(self._playlist_entries)
+        selected_count = (
+            total
+            if self._playlist_selected_indices is None
+            else len(self._playlist_selected_indices)
+        )
+        if self._playlist_picker_count_var is not None:
+            self._playlist_picker_count_var.set(f"Seçili: {selected_count} / {total}")
+        self._update_playlist_picker_button_label()
+
+    def _playlist_select_all(self) -> None:
+        for var in self._playlist_picker_vars.values():
+            var.set(True)
+        self._sync_selection_to_range_entry()
+
+    def _playlist_deselect_all(self) -> None:
+        for var in self._playlist_picker_vars.values():
+            var.set(False)
+        self._sync_selection_to_range_entry()
+
+    def _sync_selection_to_range_entry(self) -> None:
+        selected = {idx for idx, var in self._playlist_picker_vars.items() if var.get()}
+        self._playlist_selected_indices = selected
+        self._syncing_playlist_range = True
+        try:
+            self.var_playlist_items.set(format_playlist_range(selected))
+        finally:
+            self._syncing_playlist_range = False
+        self._update_playlist_picker_counters()
+
+    def _on_playlist_items_edited(self, _event: Any = None) -> None:
+        if self._syncing_playlist_range or not self._playlist_entries:
+            return
+        valid_indices = {item.index for item in self._playlist_entries}
+        max_idx = max(valid_indices)
+        parsed = parse_playlist_range(self.var_playlist_items.get(), max_idx) & valid_indices
+        self._playlist_selected_indices = parsed
+        for idx, var in self._playlist_picker_vars.items():
+            var.set(idx in parsed)
+        self._update_playlist_picker_counters()
+
+    def _on_toggle_advanced(self) -> None:
+        self.config.show_advanced = not self.config.show_advanced
+        self._apply_advanced_visibility(self.config.show_advanced)
+
+    def _apply_advanced_visibility(self, visible: bool) -> None:
+        if visible:
+            self.btn_toggle_advanced.configure(
+                text="▾ Ek Seçenekler (Liste, Altyazı, Kesit, SponsorBlock, Çerez)"
+            )
+            self.advanced_card._outer_frame.grid(row=3, column=0, sticky="ew", pady=(0, 8))  # type: ignore[attr-defined]
+        else:
+            self.btn_toggle_advanced.configure(
+                text="▸ Ek Seçenekler (Liste, Altyazı, Kesit, SponsorBlock, Çerez)"
+            )
+            self.advanced_card._outer_frame.grid_forget()  # type: ignore[attr-defined]
+
+    def _on_mode_changed(self) -> None:
+        self.config.mode = self.var_mode.get()
+        self._refresh_quality_and_format_options()
+
+    def _on_quality_selected(self, _event: Any = None) -> None:
+        label = self.var_quality_label.get()
+        key = self._quality_label_to_key.get(label)
+        if not key:
+            return
+        if self.var_mode.get() == "video":
+            self.config.video_quality = key
+
+    def _on_format_selected(self, _event: Any = None) -> None:
+        label = self.var_format_label.get()
+        key = self._format_label_to_key.get(label)
+        if not key:
+            return
+        if self.var_mode.get() == "audio":
+            self.config.audio_format = key
+        else:
+            self.config.video_format = key
+
+    def _on_url_entry_paste(self, _event: Any = None) -> None:
+        self._schedule_auto_fetch(delay_ms=250)
+
+    def _schedule_auto_fetch(self, delay_ms: int = 250) -> None:
+        if self._auto_fetch_after_id is not None:
+            try:
+                self.root.after_cancel(self._auto_fetch_after_id)
+            except tk.TclError:
+                pass
+            self._auto_fetch_after_id = None
+        self._auto_fetch_after_id = self.root.after(delay_ms, self._run_auto_fetch)
+
+    def _run_auto_fetch(self) -> None:
+        self._auto_fetch_after_id = None
+        if self._is_busy:
+            return
+        url = self.var_url.get().strip()
+        if not (url.startswith("http://") or url.startswith("https://")):
+            return
+        if self._video_info and self._video_info.url == url and url == self._last_fetched_url:
+            return
+        if self._video_info and self._video_info.url != url:
+            self._reset_loaded_media_state()
+        self._start_fetch_info(include_playlist=bool(self.var_download_playlist.get()), auto=True)
+
+    def _on_paste_url(self) -> None:
+        try:
+            text = self.root.clipboard_get().strip()
+        except tk.TclError:
+            self._set_status("Panoda metin bulunamadı.", is_error=True)
+            return
+        if text:
+            self.var_url.set(text)
+            self._reset_loaded_media_state()
+            if text.startswith(("http://", "https://")):
+                self._set_status("Bağlantı yapıştırıldı, bilgiler otomatik alınıyor...")
+                self._schedule_auto_fetch(delay_ms=250)
+            else:
+                self._set_status("Bağlantı yapıştırıldı.")
+
+    def _on_clear_url(self) -> None:
+        if self._auto_fetch_after_id is not None:
+            try:
+                self.root.after_cancel(self._auto_fetch_after_id)
+            except tk.TclError:
+                pass
+            self._auto_fetch_after_id = None
+        self.var_url.set("")
+        self._reset_loaded_media_state()
+        self.lbl_preview_title.configure(style="Muted.TLabel")
+        self.var_preview_title.set(
+            "Bağlantı girip 'Bilgi Getir' ile önizleyebilir veya doğrudan indirebilirsiniz."
+        )
+        self.entry_url.focus_set()
+
+    def _on_browse_dir(self) -> None:
+        initial = self.var_output_dir.get().strip() or str(Path.home())
+        chosen = filedialog.askdirectory(parent=self.root, initialdir=initial, title="İndirme Klasörünü Seçin")
+        if chosen:
+            self.var_output_dir.set(chosen)
+            self.config.download_dir = chosen
+
+    def _on_open_dir(self) -> None:
+        ok, err = open_folder(self.var_output_dir.get().strip())
+        if not ok:
+            self._set_status(err, is_error=True)
+
+    def _show_ffmpeg_info(self) -> None:
+        app_dir = get_app_dir()
+        if self.ffmpeg_path:
+            messagebox.showinfo(
+                "FFmpeg Durumu",
+                f"FFmpeg kullanıma hazır.\n\nKonum:\n{self.ffmpeg_path}",
+                parent=self.root,
+            )
+        else:
+            exe = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+            messagebox.showwarning(
+                "FFmpeg Bulunamadı",
+                "Yüksek çözünürlüklü video+ses birleştirme, zaman aralığı kesme, "
+                "SponsorBlock ve MP3/WAV/FLAC dönüştürme için FFmpeg gereklidir.\n\n"
+                f"Taşınabilir kullanım için '{exe}' dosyasını doğrudan uygulamanın yanına:\n"
+                f"{app_dir}\nveya '{app_dir / 'ffmpeg'}' klasörüne koyabilirsiniz.",
+                parent=self.root,
+            )
+
+    def _on_toggle_log(self) -> None:
+        self.config.show_log = not self.config.show_log
+        self._apply_log_visibility(self.config.show_log, resize=True)
+
+    def _apply_log_visibility(self, visible: bool, resize: bool) -> None:
+        if visible:
+            self.btn_toggle_log.configure(text="▾ Ayrıntılı Günlüğü Gizle")
+            self.log_actions.grid(row=0, column=1, sticky="e")
+            self.log_frame.grid(row=6, column=0, sticky="nsew", pady=(6, 0))
+            self.tab_download.rowconfigure(6, weight=1)
+            if resize and self.root.winfo_height() < 760:
+                self.root.geometry(f"{self.root.winfo_width()}x780")
+        else:
+            self.btn_toggle_log.configure(text="▸ Ayrıntılı Günlüğü Göster")
+            self.log_actions.grid_forget()
+            self.log_frame.grid_forget()
+            self.tab_download.rowconfigure(6, weight=0)
+            if resize and self.root.winfo_height() > 690:
+                self.root.geometry(f"{self.root.winfo_width()}x670")
+
+    def _on_copy_log(self) -> None:
+        content = self.txt_log.get("1.0", "end-1c")
+        if not content.strip():
+            return
+        self.root.clipboard_clear()
+        self.root.clipboard_append(content)
+        self._set_status("Günlük panoya kopyalandı.")
+
+    def _on_clear_log(self) -> None:
+        self.txt_log.configure(state="normal")
+        self.txt_log.delete("1.0", "end")
+        self.txt_log.configure(state="disabled")
+
+    def _append_log(self, text: str) -> None:
+        self.txt_log.configure(state="normal")
+        self.txt_log.insert("end", text + "\n")
+        self.txt_log.see("end")
+        self.txt_log.configure(state="disabled")
+
+    def _set_status(self, message: str, is_error: bool = False, is_success: bool = False) -> None:
+        self.var_status.set(message)
+        if is_error:
+            self.lbl_status.configure(foreground=DANGER_RED)
+        elif is_success:
+            self.lbl_status.configure(foreground=SUCCESS_GREEN)
+        else:
+            self.lbl_status.configure(foreground=TEXT_PRIMARY)
+
+    def _set_busy(self, busy: bool, indeterminate: bool = False) -> None:
+        self._is_busy = busy
+        state_normal = "disabled" if busy else "normal"
+        state_combo = "disabled" if busy else "readonly"
+
+        self.entry_url.configure(state=state_normal)
+        self.btn_paste.configure(state=state_normal)
+        self.btn_clear_url.configure(state=state_normal)
+        self.btn_fetch.configure(state=state_normal)
+        self.rb_video.configure(state=state_normal)
+        self.rb_audio.configure(state=state_normal)
+        if busy or self.var_mode.get() == "audio":
+            self.combo_quality.configure(state="disabled")
+        else:
+            self.combo_quality.configure(state="readonly")
+        self.combo_format.configure(state=state_combo)
+        self.entry_dir.configure(state=state_normal)
+        self.btn_browse.configure(state=state_normal)
+        self.btn_download.configure(state=state_normal)
+        self.btn_update.configure(state=state_normal)
+        self.btn_cancel.configure(state="normal" if busy else "disabled")
+
+        self.chk_playlist.configure(state=state_normal)
+        self.chk_subs.configure(state=state_normal)
+        self.entry_time_start.configure(state=state_normal)
+        self.entry_time_end.configure(state=state_normal)
+        self.chk_metadata.configure(state=state_normal)
+        self.chk_sponsorblock.configure(state=state_normal)
+        self.combo_browser.configure(state=state_combo)
+        if busy:
+            self.entry_playlist_items.configure(state="disabled")
+            self.btn_playlist_picker.configure(state="disabled")
+            self._close_playlist_picker()
+            self.combo_sub_langs.configure(state="disabled")
+            self.chk_embed_subs.configure(state="disabled")
+        else:
+            self._refresh_advanced_controls()
+
+        self._set_progress_mode(indeterminate)
+
+    def _set_progress_mode(self, indeterminate: bool) -> None:
+        if indeterminate and not self._is_indeterminate:
+            self.progress_bar.configure(mode="indeterminate")
+            self.progress_bar.start(12)
+            self._is_indeterminate = True
+        elif not indeterminate and self._is_indeterminate:
+            self.progress_bar.stop()
+            self.progress_bar.configure(mode="determinate")
+            self._is_indeterminate = False
+
+    def _validate_url(self) -> str | None:
+        url = self.var_url.get().strip()
+        if not url:
+            self._set_status("Lütfen geçerli bir video veya ses bağlantısı girin.", is_error=True)
+            self.entry_url.focus_set()
+            return None
+        if not (url.startswith("http://") or url.startswith("https://")):
+            self._set_status("Bağlantı http:// veya https:// ile başlamalıdır.", is_error=True)
+            self.entry_url.focus_set()
+            return None
+        return url
+
+    def _selected_browser_key(self) -> str:
+        return self._browser_label_to_key.get(self.var_browser_label.get(), "none")
+
+    def _sync_config_from_ui(self) -> None:
+        self._on_quality_selected()
+        self._on_format_selected()
+        self.config.download_dir = self.var_output_dir.get().strip() or self.config.download_dir
+        self.config.mode = self.var_mode.get()
+        self.config.download_playlist = bool(self.var_download_playlist.get())
+        self.config.download_subs = bool(self.var_download_subs.get())
+        self.config.sub_langs = self.var_sub_langs.get().strip() or "tr,en"
+        self.config.embed_subs = bool(self.var_embed_subs.get())
+        self.config.embed_metadata = bool(self.var_embed_metadata.get())
+        self.config.sponsorblock = bool(self.var_sponsorblock.get())
+        self.config.cookies_browser = self._selected_browser_key()
+
+    def _on_fetch_info(self) -> None:
+        self._start_fetch_info(include_playlist=bool(self.var_download_playlist.get()), auto=False)
+
+    def _start_fetch_info(self, include_playlist: bool = False, auto: bool = False) -> None:
+        if self._is_busy:
+            return
+        url = self._validate_url()
+        if not url:
+            self._open_picker_after_fetch = False
+            return
+
+        browser = self._selected_browser_key()
+        self._cancel_event.clear()
+        self._active_task_kind = "fetch"
+        self._set_busy(True, indeterminate=True)
+        self.var_metrics.set("")
+        self._set_status("Medya bilgileri alınıyor...")
+        prefix = "Otomatik bilgi alınıyor" if auto else "Bilgi alınıyor"
+        self._append_log(f"{prefix}: {url}")
+
+        def _worker() -> None:
+            try:
+                info = fetch_video_info(
+                    url,
+                    cancel_event=self._cancel_event,
+                    log_cb=lambda msg: self._event_queue.put(("log", msg)),
+                    cookies_browser=browser,
+                    include_playlist=include_playlist,
+                )
+                self._event_queue.put(("info_ok", info))
+            except Exception as exc:
+                self._event_queue.put(("task_error", exc))
+
+        self._worker_thread = threading.Thread(target=_worker, daemon=True)
+        self._worker_thread.start()
+
+    @staticmethod
+    def _serialize_request_params(req: DownloadRequest) -> dict[str, Any]:
+        return {
+            "mode": req.mode,
+            "video_quality": req.video_quality,
+            "video_format": req.video_format,
+            "audio_format": req.audio_format,
+            "download_playlist": req.download_playlist,
+            "playlist_items": req.playlist_items,
+            "download_subs": req.download_subs,
+            "sub_langs": req.sub_langs,
+            "embed_subs": req.embed_subs,
+            "time_start": req.time_start,
+            "time_end": req.time_end,
+            "embed_metadata": req.embed_metadata,
+            "sponsorblock": req.sponsorblock,
+            "cookies_browser": req.cookies_browser,
+        }
+
+    def _request_from_history(self, entry: HistoryEntry, output_dir: str, use_archive: bool) -> DownloadRequest:
+        params = entry.request_params if isinstance(entry.request_params, dict) else {}
+        mode = str(params.get("mode") or ("audio" if entry.mode == "Ses" else "video"))
+        download_playlist = bool(
+            params.get("download_playlist", entry.is_playlist or ("Liste" in entry.mode))
+        )
+        fmt_raw = entry.output_format.lower()
+        video_format = str(
+            params.get("video_format")
+            or ("original" if fmt_raw == "orijinal" else (fmt_raw if mode == "video" and fmt_raw in ("mp4", "mkv", "webm") else self.config.video_format))
+        )
+        audio_format = str(
+            params.get("audio_format")
+            or (fmt_raw if mode == "audio" and fmt_raw in ("mp3", "m4a", "opus", "wav", "flac") else self.config.audio_format)
+        )
+        archive_path = (
+            entry.archive_file.strip()
+            if use_archive and entry.archive_file and entry.archive_file.strip()
+            else compute_archive_path(output_dir, entry.url, mode, download_playlist)
+        )
+        return DownloadRequest(
+            url=entry.url,
+            output_dir=output_dir,
+            mode=mode,
+            video_quality=str(params.get("video_quality") or self.config.video_quality),
+            video_format=video_format,
+            audio_format=audio_format,
+            ffmpeg_location=str(self.ffmpeg_path) if self.ffmpeg_path else None,
+            download_playlist=download_playlist,
+            playlist_items=str(params.get("playlist_items") or ""),
+            download_subs=bool(params.get("download_subs", self.config.download_subs)),
+            sub_langs=str(params.get("sub_langs") or self.config.sub_langs),
+            embed_subs=bool(params.get("embed_subs", self.config.embed_subs)),
+            time_start=str(params.get("time_start") or ""),
+            time_end=str(params.get("time_end") or ""),
+            embed_metadata=bool(params.get("embed_metadata", self.config.embed_metadata)),
+            sponsorblock=bool(params.get("sponsorblock", self.config.sponsorblock)),
+            cookies_browser=str(params.get("cookies_browser") or self.config.cookies_browser),
+            download_archive=archive_path,
+        )
+
+    @staticmethod
+    def _cleanup_archive_file(archive_file: str) -> None:
+        if not archive_file:
+            return
+        try:
+            path = Path(archive_file)
+            if path.is_file():
+                path.unlink()
+            parent = path.parent
+            if parent.name == ".ytdlp_archives" and parent.is_dir():
+                try:
+                    next(parent.iterdir())
+                except StopIteration:
+                    parent.rmdir()
+        except OSError:
+            pass
+
+    def _refresh_queue_banner(self) -> None:
+        count = len(self._download_queue)
+        if count > 0:
+            next_title = str(self._download_queue[0]["meta"].get("title") or "Bilinmiyor")
+            if len(next_title) > 55:
+                next_title = next_title[:52] + "..."
+            self.var_queue_info.set(f"Kuyruk: {count} iş bekliyor · Sıradaki: {next_title}")
+            self.queue_row.grid(row=3, column=0, sticky="ew", pady=(6, 0))
+        else:
+            self.var_queue_info.set("")
+            self.queue_row.grid_forget()
+
+    def _on_clear_queue(self) -> None:
+        if not self._download_queue:
+            return
+        self._download_queue.clear()
+        self._refresh_queue_banner()
+        self._append_log("Bekleyen indirme kuyruğu temizlendi.")
+        self._set_status("İndirme kuyruğu temizlendi.")
+
+    def _enqueue_or_start_download(self, req: DownloadRequest, meta: dict[str, Any]) -> str:
+        archive_key = req.download_archive or ""
+        if self._active_download_meta is not None:
+            if (
+                self._active_download_meta.get("url") == req.url
+                and self._active_download_meta.get("archive_file") == archive_key
+            ):
+                return "duplicate"
+        for queued in self._download_queue:
+            q_req: DownloadRequest = queued["req"]
+            if q_req.url == req.url and (q_req.download_archive or "") == archive_key:
+                return "duplicate"
+
+        if self._is_busy:
+            self._download_queue.append({"req": req, "meta": meta})
+            self._refresh_queue_banner()
+            self._append_log(f"Kuyruğa eklendi ({len(self._download_queue)}. sıraya): {meta.get('title') or req.url}")
+            return "queued"
+
+        self._start_download_job(req, meta)
+        return "started"
+
+    def _start_next_queued_download(self) -> bool:
+        if self._is_busy or not self._download_queue:
+            self._refresh_queue_banner()
+            return False
+        job = self._download_queue.popleft()
+        self._refresh_queue_banner()
+        req: DownloadRequest = job["req"]
+        meta: dict[str, Any] = job["meta"]
+        try:
+            Path(req.output_dir).mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            self._set_status(f"Kuyruktaki iş başlatılamadı: {exc}", is_error=True)
+            self._append_log(f"Kuyruktaki iş klasör hatası ({req.output_dir}): {exc}")
+            return False
+        self._start_download_job(req, meta)
+        return True
+
+    def _start_download_job(self, req: DownloadRequest, meta: dict[str, Any]) -> None:
+        self._active_task_kind = "download"
+        self._active_download_meta = meta
+        self._cancel_event.clear()
+        self.var_progress.set(0.0)
+        self.var_metrics.set("")
+        self._set_busy(True, indeterminate=True)
+        self._set_status("İndirme hazırlanıyor...")
+        self._append_log(f"İndirme başlatılıyor ({req.mode}, liste={req.download_playlist}): {req.url}")
+
+        def _worker() -> None:
+            try:
+                filepath = download_media(
+                    req,
+                    progress_cb=lambda data: self._event_queue.put(("progress", data)),
+                    log_cb=lambda msg: self._event_queue.put(("log", msg)),
+                    cancel_event=self._cancel_event,
+                )
+                self._event_queue.put(("download_ok", filepath))
+            except Exception as exc:
+                self._event_queue.put(("task_error", exc))
+
+        self._worker_thread = threading.Thread(target=_worker, daemon=True)
+        self._worker_thread.start()
+
+    def _on_download(self) -> None:
+        if self._is_busy:
+            return
+        url = self._validate_url()
+        if not url:
+            return
+
+        if (
+            self.var_download_playlist.get()
+            and self._playlist_entries
+            and self._playlist_selected_indices is not None
+            and len(self._playlist_selected_indices) == 0
+            and not self.var_playlist_items.get().strip()
+        ):
+            self._set_status(
+                "Oynatma listesinden hiç video seçilmedi. Lütfen 'Videoları Seç' menüsünden seçim yapın.",
+                is_error=True,
+            )
+            return
+
+        output_dir = self.var_output_dir.get().strip()
+        if not output_dir:
+            self._set_status("Lütfen bir hedef indirme klasörü seçin.", is_error=True)
+            return
+
+        out_path = Path(output_dir)
+        try:
+            out_path.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            self._set_status(f"Klasör oluşturulamadı: {exc}", is_error=True)
+            return
+
+        self._sync_config_from_ui()
+        save_config(self.config)
+
+        mode = self.var_mode.get()
+        archive_file = compute_archive_path(str(out_path), url, mode, self.config.download_playlist)
+
+        req = DownloadRequest(
+            url=url,
+            output_dir=str(out_path),
+            mode=mode,
+            video_quality=self.config.video_quality,
+            video_format=self.config.video_format,
+            audio_format=self.config.audio_format,
+            ffmpeg_location=str(self.ffmpeg_path) if self.ffmpeg_path else None,
+            download_playlist=self.config.download_playlist,
+            playlist_items=self.var_playlist_items.get().strip(),
+            download_subs=self.config.download_subs,
+            sub_langs=self.config.sub_langs,
+            embed_subs=self.config.embed_subs,
+            time_start=self.var_time_start.get().strip(),
+            time_end=self.var_time_end.get().strip(),
+            embed_metadata=self.config.embed_metadata,
+            sponsorblock=self.config.sponsorblock,
+            cookies_browser=self.config.cookies_browser,
+            download_archive=archive_file,
+        )
+
+        fmt_display = (
+            self.config.audio_format.upper()
+            if mode == "audio"
+            else ("Orijinal" if self.config.video_format == "original" else self.config.video_format.upper())
+        )
+        initial_title = self._video_info.title if (self._video_info and self._video_info.url == url) else url
+        meta: dict[str, Any] = {
+            "url": url,
+            "title": initial_title,
+            "mode": "Ses" if mode == "audio" else ("Liste (Video)" if self.config.download_playlist else "Video"),
+            "output_format": fmt_display,
+            "output_dir": str(out_path),
+            "is_playlist": self.config.download_playlist,
+            "archive_file": archive_file,
+            "resume_archive": archive_file,
+            "request_params": self._serialize_request_params(req),
+        }
+
+        self._start_download_job(req, meta)
+
+    def _on_cancel(self) -> None:
+        if not self._is_busy:
+            return
+        self._cancel_event.set()
+        self.btn_cancel.configure(state="disabled")
+        self._set_status("İptal ediliyor, lütfen bekleyin...")
+        self._append_log("Kullanıcı iptal istedi...")
+
+    def _on_check_updates(self) -> None:
+        if self._is_busy:
+            return
+        self.btn_update.configure(state="disabled")
+        self._set_status("Fork üzerinden güncellemeler denetleniyor...")
+
+        def _worker() -> None:
+            mode = get_install_mode()
+            if mode == "frozen":
+                result = check_for_updates()
+            elif mode == "git":
+                result = check_git_updates()
+            else:
+                result = check_fork_branch_updates()
+            self._event_queue.put(("update_result", result))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _start_binary_update(self, download_url: str) -> None:
+        self._set_busy(True, indeterminate=True)
+        self.var_progress.set(0.0)
+        self.var_metrics.set("")
+        self._set_status("Yeni sürüm indiriliyor...")
+        self._append_log(f"Güncelleme indiriliyor: {download_url}")
+
+        def _progress(pct: float, downloaded: int, total: int) -> None:
+            self._event_queue.put(("update_progress", (pct, downloaded, total)))
+
+        def _worker() -> None:
+            res = apply_binary_update(download_url, restart=True, progress_cb=_progress)
+            self._event_queue.put(("update_applied", res))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _start_git_update(self) -> None:
+        self._set_busy(True, indeterminate=True)
+        self.var_metrics.set("")
+        self._set_status("Fork üzerinden güncelleme indiriliyor...")
+        self._append_log("Fork üzerinden git pull --ff-only çalıştırılıyor...")
+
+        def _worker() -> None:
+            res = apply_git_update()
+            self._event_queue.put(("update_applied", res))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _start_zip_update(self, download_url: str, new_commit: str) -> None:
+        self._set_busy(True, indeterminate=True)
+        self.var_progress.set(0.0)
+        self.var_metrics.set("")
+        self._set_status("Fork üzerinden yeni sürüm indiriliyor...")
+        self._append_log(f"Fork güncelleme arşivi indiriliyor: {download_url}")
+
+        def _progress(pct: float, downloaded: int, total: int) -> None:
+            self._event_queue.put(("update_progress", (pct, downloaded, total)))
+
+        def _worker() -> None:
+            res = apply_zip_source_update(
+                download_url,
+                new_commit=new_commit,
+                progress_cb=_progress,
+            )
+            self._event_queue.put(("update_applied", res))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _show_update_dialog(self, result: UpdateCheckResult) -> None:
+        if not result.has_update:
+            messagebox.showinfo("Güncelleme Kontrolü", result.status_message, parent=self.root)
+            return
+
+        if result.source_type == "git":
+            answer = messagebox.askyesno(
+                "Fork Güncellemesi Mevcut",
+                f"{result.status_message}\n\n"
+                f"Kaynak: {FORK_REPO}\n"
+                "Programı şimdi otomatik olarak güncellemek ister misiniz?",
+                parent=self.root,
+            )
+            if answer:
+                self._start_git_update()
+            return
+
+        if result.source_type == "zip":
+            answer = messagebox.askyesno(
+                "Fork Güncellemesi Mevcut",
+                f"{result.status_message}\n\n"
+                f"Kaynak: {FORK_REPO}\n"
+                "Programı şimdi fork üzerinden otomatik olarak güncellemek ister misiniz?",
+                parent=self.root,
+            )
+            if answer:
+                self._start_zip_update(result.download_url, result.notes)
+            return
+
+        if is_frozen_app() and result.download_url:
+            answer = messagebox.askyesno(
+                "Yeni Sürüm Mevcut",
+                f"{result.status_message}\n\n"
+                f"Kaynak: {FORK_REPO}\n"
+                "Program şimdi otomatik olarak indirilip güncellensin mi?",
+                parent=self.root,
+            )
+            if answer:
+                self._start_binary_update(result.download_url)
+            return
+
+        target = result.download_url or result.release_url
+        answer = messagebox.askyesno(
+            "Yeni Sürüm Mevcut",
+            f"{result.status_message}\n\n"
+            f"Kaynak: {FORK_REPO}\n"
+            "İndirme sayfasını tarayıcıda açmak ister misiniz?",
+            parent=self.root,
+        )
+        if answer and target:
+            webbrowser.open(target)
+
+    def _record_download_history(self, status: str, filepath: str = "") -> None:
+        if not self._active_download_meta:
+            return
+        meta = self._active_download_meta
+        self._active_download_meta = None
+
+        title = str(meta.get("title") or meta.get("url") or "Başlıksız Medya")
+        if filepath and title == meta.get("url"):
+            title = Path(filepath).stem
+
+        archive_file = str(meta.get("archive_file") or "")
+        resume_archive = str(meta.get("resume_archive") or archive_file)
+        saved_archive = "" if status == "Tamamlandı" else archive_file
+
+        entry = HistoryEntry(
+            timestamp=HistoryEntry.now_timestamp(),
+            title=title,
+            url=str(meta["url"]),
+            mode=str(meta["mode"]),
+            output_format=str(meta["output_format"]),
+            output_dir=str(meta["output_dir"]),
+            status=status,
+            filepath=filepath,
+            is_playlist=bool(meta.get("is_playlist", False)),
+            archive_file=saved_archive,
+            request_params=dict(meta.get("request_params") or {}),
+        )
+        if resume_archive:
+            self._history_entries = upsert_history_entry(entry, replace_archive=resume_archive)
+        else:
+            self._history_entries = add_history_entry(entry)
+        self._refresh_history_tree()
+
+    def _refresh_history_tree(self) -> None:
+        for iid in self.tree_history.get_children():
+            self.tree_history.delete(iid)
+        for idx, entry in enumerate(self._history_entries):
+            if entry.status == "Tamamlandı":
+                tag = "done"
+            elif entry.status == "İptal":
+                tag = "cancelled"
+            else:
+                tag = "error"
+            self.tree_history.insert(
+                "",
+                "end",
+                iid=str(idx),
+                values=(entry.timestamp, entry.title, f"{entry.mode} ({entry.output_format})", entry.status),
+                tags=(tag,),
+            )
+
+    def _selected_history_index(self) -> int | None:
+        sel = self.tree_history.selection()
+        if not sel:
+            return None
+        try:
+            idx = int(sel[0])
+        except ValueError:
+            return None
+        if 0 <= idx < len(self._history_entries):
+            return idx
+        return None
+
+    def _on_history_activate(self) -> None:
+        idx = self._selected_history_index()
+        if idx is None:
+            return
+        if self._history_entries[idx].is_unfinished():
+            self._on_history_resume_or_queue()
+        else:
+            self._on_history_load_url()
+
+    def _on_history_resume_or_queue(self) -> None:
+        idx = self._selected_history_index()
+        if idx is None:
+            self._set_status("Lütfen geçmiş listesinden bir kayıt seçin.", is_error=True)
+            return
+        entry = self._history_entries[idx]
+        if not entry.url:
+            return
+
+        is_unfinished = entry.is_unfinished()
+        if not is_unfinished:
+            confirm = messagebox.askyesno(
+                "Tekrar İndir",
+                "Bu indirme daha önce tamamlanmış görünüyor.\n"
+                "Yine de kuyruğa ekleyip tekrar indirmek istiyor musunuz?",
+                parent=self.root,
+            )
+            if not confirm:
+                return
+
+        output_dir = entry.output_dir or self.config.download_dir
+        try:
+            Path(output_dir).mkdir(parents=True, exist_ok=True)
+        except OSError:
+            output_dir = self.config.download_dir
+            Path(output_dir).mkdir(parents=True, exist_ok=True)
+
+        req = self._request_from_history(entry, output_dir, use_archive=is_unfinished)
+        if not is_unfinished and req.download_archive:
+            self._cleanup_archive_file(req.download_archive)
+
+        meta: dict[str, Any] = {
+            "url": entry.url,
+            "title": entry.title or entry.url,
+            "mode": entry.mode,
+            "output_format": entry.output_format,
+            "output_dir": output_dir,
+            "is_playlist": req.download_playlist,
+            "archive_file": req.download_archive or "",
+            "resume_archive": entry.archive_file if is_unfinished else (req.download_archive or ""),
+            "request_params": self._serialize_request_params(req),
+        }
+
+        outcome = self._enqueue_or_start_download(req, meta)
+        self.notebook.select(self.tab_download)
+        if outcome == "duplicate":
+            self._set_status("Bu iş zaten indiriliyor veya kuyrukta bekliyor.")
+        elif outcome == "queued":
+            self._set_status(
+                f"Kuyruğa eklendi ({len(self._download_queue)} bekleyen): {entry.title}",
+                is_success=True,
+            )
+        else:
+            status_msg = (
+                f"Yarım kalan iş kaldığı yerden devam ediyor: {entry.title}"
+                if is_unfinished
+                else f"İndirme yeniden başlatıldı: {entry.title}"
+            )
+            self._set_status(status_msg)
+
+    def _on_history_load_url(self) -> None:
+        idx = self._selected_history_index()
+        if idx is None:
+            return
+        entry = self._history_entries[idx]
+        self.var_url.set(entry.url)
+        if entry.output_dir:
+            self.var_output_dir.set(entry.output_dir)
+        self._reset_loaded_media_state()
+        if entry.is_playlist or "Liste" in entry.mode:
+            self.var_download_playlist.set(True)
+            params = entry.request_params if isinstance(entry.request_params, dict) else {}
+            if params.get("playlist_items"):
+                self.var_playlist_items.set(str(params["playlist_items"]))
+            self._refresh_advanced_controls()
+        self.notebook.select(self.tab_download)
+        self._set_status("Geçmişten bağlantı yüklendi, bilgiler alınıyor...")
+        self._schedule_auto_fetch(delay_ms=100)
+
+    def _on_history_open_dir(self) -> None:
+        idx = self._selected_history_index()
+        if idx is None:
+            return
+        entry = self._history_entries[idx]
+        target = entry.filepath if entry.filepath and Path(entry.filepath).exists() else entry.output_dir
+        ok, err = open_folder(target)
+        if not ok:
+            messagebox.showwarning("Klasör Açılamadı", err, parent=self.root)
+
+    def _on_history_delete(self) -> None:
+        idx = self._selected_history_index()
+        if idx is None:
+            return
+        self._history_entries = delete_history_entry(idx)
+        self._refresh_history_tree()
+
+    def _on_history_clear(self) -> None:
+        if not self._history_entries:
+            return
+        if messagebox.askyesno("Geçmişi Temizle", "Tüm indirme geçmişini silmek istiyor musunuz?", parent=self.root):
+            self._history_entries = clear_history()
+            self._refresh_history_tree()
+
+    def _poll_queue(self) -> None:
+        try:
+            while True:
+                kind, payload = self._event_queue.get_nowait()
+                self._handle_event(kind, payload)
+        except queue.Empty:
+            pass
+        self.root.after(80, self._poll_queue)
+
+    def _handle_event(self, kind: str, payload: Any) -> None:
+        if kind == "log":
+            self._append_log(str(payload))
+        elif kind == "info_ok":
+            info: VideoInfo = payload
+            self._active_task_kind = None
+            self._set_busy(False, indeterminate=False)
+            self.var_progress.set(0.0)
+            self._video_info = info
+            self._last_fetched_url = info.url
+            self.lbl_preview_title.configure(style="PreviewTitle.TLabel")
+            self.var_preview_title.set(info.title)
+            if info.is_playlist:
+                extra = f" · Oynatma listesi ({info.playlist_count or '?'} öğe)"
+                if not self.config.show_advanced:
+                    self.config.show_advanced = True
+                    self._apply_advanced_visibility(True)
+                self._playlist_entries = list(info.playlist_entries)
+                if self._playlist_entries:
+                    valid_indices = {item.index for item in self._playlist_entries}
+                    max_idx = max(valid_indices)
+                    self._playlist_selected_indices = (
+                        parse_playlist_range(self.var_playlist_items.get(), max_idx) & valid_indices
+                    )
+                    if not self.var_download_playlist.get():
+                        self.var_download_playlist.set(True)
+                else:
+                    self._playlist_selected_indices = None
+                self._refresh_advanced_controls()
+            else:
+                extra = ""
+                self._playlist_entries = []
+                self._playlist_selected_indices = None
+                self._update_playlist_picker_button_label()
+            self.var_preview_meta.set(f"{info.uploader} · Süre: {info.duration_str}{extra}")
+            self.var_preview_formats.set(info.formats_summary)
+            self._refresh_quality_and_format_options()
+            self._set_status("Medya bilgileri ve formatlar hazır.", is_success=True)
+            self._append_log(f"Bilgi alındı: {info.title} ({info.duration_str}) | {info.formats_summary}")
+
+            if self._open_picker_after_fetch:
+                self._open_picker_after_fetch = False
+                if info.is_playlist and self._playlist_entries:
+                    self._show_playlist_picker_popup()
+                else:
+                    self._set_status("Bu bağlantıda seçilebilir oynatma listesi bulunamadı.")
+
+            if self._download_queue:
+                self._start_next_queued_download()
+        elif kind == "progress":
+            self._handle_progress(payload)
+        elif kind == "download_ok":
+            self._active_task_kind = None
+            archive_to_clean = str((self._active_download_meta or {}).get("archive_file") or "")
+            self._set_busy(False, indeterminate=False)
+            self.var_progress.set(100.0)
+            self.var_metrics.set("%100")
+            filepath = str(payload or "")
+            filename = Path(filepath).name if filepath else ""
+            msg = f"İndirme tamamlandı: {filename}" if filename else "İndirme başarıyla tamamlandı."
+            self._set_status(msg, is_success=True)
+            self._append_log(msg)
+            self._cleanup_archive_file(archive_to_clean)
+            self._record_download_history("Tamamlandı", filepath=filepath)
+            if self._download_queue:
+                self._start_next_queued_download()
+        elif kind == "task_error":
+            was_download = self._active_task_kind == "download"
+            self._active_task_kind = None
+            self._set_busy(False, indeterminate=False)
+            self.var_progress.set(0.0)
+            self.var_metrics.set("")
+            is_cancel = isinstance(payload, UserCancelledError) or self._cancel_event.is_set()
+            if not was_download:
+                self._last_fetched_url = ""
+                self._open_picker_after_fetch = False
+            if is_cancel:
+                self._set_status("İşlem iptal edildi.")
+                self._append_log("İşlem iptal edildi.")
+                if was_download:
+                    self._record_download_history("İptal")
+            else:
+                friendly = translate_error(payload)
+                self._set_status(friendly, is_error=True)
+                self._append_log(f"HATA DETAYI: {payload}")
+                if was_download:
+                    self._record_download_history("Hata")
+            if self._download_queue:
+                if was_download and is_cancel:
+                    proceed = messagebox.askyesno(
+                        "Kuyrukta İş Var",
+                        f"Kuyrukta {len(self._download_queue)} iş bekliyor.\n"
+                        "Sıradaki indirmenin başlatılmasını ister misiniz?",
+                        parent=self.root,
+                    )
+                    if proceed:
+                        self._start_next_queued_download()
+                    else:
+                        self._on_clear_queue()
+                else:
+                    self._start_next_queued_download()
+        elif kind == "update_result":
+            self.btn_update.configure(state="normal")
+            res: UpdateCheckResult = payload
+            self._set_status(res.status_message, is_success=not res.has_update)
+            self._append_log(res.status_message)
+            self._show_update_dialog(res)
+        elif kind == "update_progress":
+            pct, downloaded, total = payload
+            if total > 0:
+                self._set_progress_mode(False)
+                self.var_progress.set(pct)
+                self.var_metrics.set(f"%{pct:.1f}")
+            else:
+                self._set_progress_mode(True)
+                self.var_metrics.set(f"{downloaded // 1024} KB")
+        elif kind == "update_applied":
+            self._set_busy(False, indeterminate=False)
+            apply_res: UpdateApplyResult = payload
+            self._append_log(apply_res.message)
+            if not apply_res.success:
+                self.var_progress.set(0.0)
+                self._set_status(apply_res.message, is_error=True)
+                messagebox.showerror("Güncelleme Başarısız", apply_res.message, parent=self.root)
+                return
+
+            self.var_progress.set(100.0)
+            self._set_status(apply_res.message, is_success=True)
+            if is_frozen_app():
+                messagebox.showinfo("Güncelleme Hazır", apply_res.message, parent=self.root)
+                self._save_state_before_exit()
+                self.root.destroy()
+            elif apply_res.needs_restart:
+                restart_now = messagebox.askyesno(
+                    "Güncelleme Tamamlandı",
+                    f"{apply_res.message}\n\nUygulamayı şimdi yeniden başlatmak ister misiniz?",
+                    parent=self.root,
+                )
+                if restart_now:
+                    self._save_state_before_exit()
+                    self.root.destroy()
+                    if sys.platform == "win32":
+                        subprocess.Popen(
+                            [sys.executable, "-m", "gui"],
+                            cwd=str(get_repo_root()),
+                            close_fds=True,
+                        )
+                    else:
+                        os.execv(sys.executable, [sys.executable, "-m", "gui"])
+
+    def _handle_progress(self, data: dict[str, Any]) -> None:
+        if self._active_download_meta and data.get("title"):
+            self._active_download_meta["title"] = str(data["title"])
+
+        pl_index = data.get("playlist_index")
+        pl_count = data.get("playlist_count")
+        pl_prefix = f"{pl_index} / {pl_count} · " if pl_index and pl_count else (f"#{pl_index} · " if pl_index else "")
+
+        phase = data.get("phase")
+        if phase == "downloading":
+            has_total = bool(data.get("has_total"))
+            self._set_progress_mode(not has_total)
+            percent = float(data.get("percent") or 0.0)
+            if has_total:
+                self.var_progress.set(percent)
+            speed_str = data.get("speed_str") or "-"
+            eta_str = data.get("eta_str") or "-"
+            self._set_status(f"{pl_prefix}İndiriliyor...")
+            self.var_metrics.set(f"%{percent:.1f} · {speed_str} · Kalan: {eta_str}")
+        elif phase == "downloaded":
+            self._set_progress_mode(False)
+            self.var_progress.set(100.0)
+            self._set_status(f"{pl_prefix}İndirme tamamlandı, son işlemler yapılıyor...")
+            self.var_metrics.set("%100")
+        elif phase == "postprocessing":
+            self._set_progress_mode(True)
+            self._set_status(f"{pl_prefix}FFmpeg ile işleniyor / birleştiriliyor...")
+            self.var_metrics.set("")
+        elif phase == "postprocessed":
+            self._set_progress_mode(False)
+            self.var_progress.set(100.0)
+
+    def _save_state_before_exit(self) -> None:
+        self._sync_config_from_ui()
+        self.config.window_geometry = self.root.geometry()
+        save_config(self.config)
+
+    def _on_close(self) -> None:
+        if self._is_busy:
+            confirm = messagebox.askyesno(
+                "İşlem Devam Ediyor",
+                "Aktif bir indirme işlemi var. Çıkmak ve işlemi iptal etmek istiyor musunuz?",
+                parent=self.root,
+            )
+            if not confirm:
+                return
+            self._cancel_event.set()
+
+        self._save_state_before_exit()
+        self.root.destroy()
+
+
+def main() -> None:
+    """GUI uygulamasını başlatır."""
+    _enable_windows_hidpi()
+    root = tk.Tk()
+    YtDlpGuiApp(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

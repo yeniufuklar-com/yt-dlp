@@ -1,0 +1,858 @@
+"""gui paketi için birim testleri."""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from gui.backend import (  # noqa: E402
+    DownloadRequest,
+    build_quality_label,
+    build_ydl_options,
+    compute_archive_path,
+    fetch_video_info,
+    format_bytes,
+    format_duration,
+    format_playlist_range,
+    parse_playlist_range,
+    parse_timestamp,
+    strip_ansi,
+    translate_error,
+)
+from gui.config import AppConfig, find_ffmpeg, load_config, save_config  # noqa: E402
+from gui.history import (  # noqa: E402
+    HistoryEntry,
+    add_history_entry,
+    clear_history,
+    delete_history_entry,
+    load_history,
+    upsert_history_entry,
+)
+from gui.package_zip import create_zip_package  # noqa: E402
+from gui.update import parse_args as parse_update_args  # noqa: E402
+from gui.versioning import bump_minor_version, bump_patch_version, read_version  # noqa: E402
+from gui.win_shortcut import (  # noqa: E402
+    build_shortcut_powershell,
+    build_shortcut_vbs,
+    encode_powershell_command,
+    sanitize_cli_path,
+    write_batch_launchers,
+    write_vbs_launcher,
+)
+from gui.updater import (  # noqa: E402
+    _create_windows_swap_script,
+    apply_binary_update,
+    apply_git_update,
+    apply_zip_source_update,
+    check_for_updates,
+    check_fork_branch_updates,
+    check_git_updates,
+    download_release_binary,
+    load_build_meta,
+    parse_version_tuple,
+    save_build_meta,
+    select_platform_asset,
+)
+
+
+class ConfigTests(unittest.TestCase):
+    def test_save_and_load_config_roundtrip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.json"
+            original = AppConfig(
+                download_dir=tmp,
+                mode="audio",
+                video_quality="720",
+                video_format="mkv",
+                audio_format="flac",
+                show_log=True,
+                window_geometry="700x650+10+20",
+            )
+            self.assertTrue(save_config(original, cfg_path))
+            loaded = load_config(cfg_path)
+            self.assertEqual(loaded, original)
+
+    def test_load_corrupt_json_falls_back_to_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.json"
+            cfg_path.write_text("{bozuk json", encoding="utf-8")
+            loaded = load_config(cfg_path)
+            self.assertEqual(loaded.mode, "video")
+            self.assertEqual(loaded.video_quality, "best")
+            self.assertEqual(loaded.audio_format, "mp3")
+
+    def test_find_ffmpeg_prefers_app_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = Path(tmp)
+            exe_name = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+            fake_ffmpeg = app_dir / exe_name
+            fake_ffmpeg.write_bytes(b"fake")
+            with mock.patch("gui.config.get_app_dir", return_value=app_dir):
+                found = find_ffmpeg()
+                self.assertEqual(found, fake_ffmpeg)
+
+
+class BackendTests(unittest.TestCase):
+    def test_strip_ansi_and_formatters(self) -> None:
+        self.assertEqual(strip_ansi("\x1b[0;32mHazır\x1b[0m"), "Hazır")
+        self.assertEqual(format_duration(None), "Bilinmiyor")
+        self.assertEqual(format_duration(65), "1:05")
+        self.assertEqual(format_duration(3661), "1:01:01")
+        self.assertEqual(format_bytes(512), "512 B")
+        self.assertEqual(format_bytes(1536), "1.5 KB")
+
+    def test_build_ydl_options_video_with_and_without_ffmpeg(self) -> None:
+        req_ff = DownloadRequest(
+            url="https://example.com/v",
+            output_dir="/tmp",
+            mode="video",
+            video_quality="1080",
+            ffmpeg_location="/usr/bin/ffmpeg",
+        )
+        opts_ff = build_ydl_options(req_ff)
+        self.assertEqual(opts_ff["merge_output_format"], "mp4")
+        self.assertIn("height<=1080", opts_ff["format"])
+        self.assertEqual(opts_ff["ffmpeg_location"], "/usr/bin/ffmpeg")
+
+        req_no_ff = DownloadRequest(
+            url="https://example.com/v",
+            output_dir="/tmp",
+            mode="video",
+            video_quality="best",
+            ffmpeg_location=None,
+        )
+        opts_no_ff = build_ydl_options(req_no_ff)
+        self.assertNotIn("merge_output_format", opts_no_ff)
+        self.assertEqual(opts_no_ff["format"], "b[ext=mp4]/b")
+
+    def test_build_ydl_options_audio_modes(self) -> None:
+        req_mp3 = DownloadRequest(
+            url="https://example.com/a",
+            output_dir="/tmp",
+            mode="audio",
+            audio_format="mp3",
+            ffmpeg_location="/usr/bin/ffmpeg",
+        )
+        opts = build_ydl_options(req_mp3)
+        self.assertEqual(opts["format"], "bestaudio/best")
+        self.assertEqual(opts["postprocessors"][0]["preferredcodec"], "mp3")
+
+        req_mp3_no_ff = DownloadRequest(
+            url="https://example.com/a",
+            output_dir="/tmp",
+            mode="audio",
+            audio_format="mp3",
+            ffmpeg_location=None,
+        )
+        with self.assertRaises(RuntimeError):
+            build_ydl_options(req_mp3_no_ff)
+
+    def test_translate_error(self) -> None:
+        msg = translate_error(Exception("ERROR: Unsupported URL: https://x.invalid"))
+        self.assertIn("desteklenmiyor", msg.lower())
+
+    def test_build_ydl_options_video_formats_and_audio_lossless(self) -> None:
+        for fmt in ("mp4", "mkv", "webm"):
+            req = DownloadRequest(
+                url="https://example.com/v",
+                output_dir="/tmp",
+                mode="video",
+                video_quality="720",
+                video_format=fmt,
+                ffmpeg_location="/usr/bin/ffmpeg",
+            )
+            opts = build_ydl_options(req)
+            self.assertEqual(opts["merge_output_format"], fmt)
+            self.assertEqual(opts["postprocessors"][0]["key"], "FFmpegVideoRemuxer")
+            self.assertEqual(opts["postprocessors"][0]["preferedformat"], fmt)
+
+        req_orig = DownloadRequest(
+            url="https://example.com/v",
+            output_dir="/tmp",
+            mode="video",
+            video_quality="best",
+            video_format="original",
+            ffmpeg_location="/usr/bin/ffmpeg",
+        )
+        opts_orig = build_ydl_options(req_orig)
+        self.assertNotIn("merge_output_format", opts_orig)
+        self.assertNotIn("postprocessors", opts_orig)
+
+        for afmt in ("wav", "flac"):
+            req_a = DownloadRequest(
+                url="https://example.com/a",
+                output_dir="/tmp",
+                mode="audio",
+                audio_format=afmt,
+                ffmpeg_location="/usr/bin/ffmpeg",
+            )
+            opts_a = build_ydl_options(req_a)
+            self.assertEqual(opts_a["postprocessors"][0]["preferredcodec"], afmt)
+
+            req_a_no_ff = DownloadRequest(
+                url="https://example.com/a",
+                output_dir="/tmp",
+                mode="audio",
+                audio_format=afmt,
+                ffmpeg_location=None,
+            )
+            with self.assertRaises(RuntimeError):
+                build_ydl_options(req_a_no_ff)
+
+    def test_build_quality_label_and_fetch_video_info(self) -> None:
+        lbl = build_quality_label(1080, 60, 10 * 1024 * 1024)
+        self.assertIn("1080p (Full HD)", lbl)
+        self.assertIn("60fps", lbl)
+        self.assertIn("~10.0 MB", lbl)
+
+        fake_info = {
+            "title": "Örnek Video",
+            "uploader": "Örnek Kanal",
+            "duration": 120,
+            "formats": [
+                {"ext": "m4a", "acodec": "mp4a.40.2", "vcodec": "none", "filesize": 2 * 1024 * 1024},
+                {"ext": "mp4", "height": 1080, "fps": 60, "vcodec": "avc1", "acodec": "none", "filesize": 20 * 1024 * 1024},
+                {"ext": "webm", "height": 720, "fps": 30, "vcodec": "vp9", "acodec": "none", "tbr": 1000},
+            ],
+        }
+
+        class _FakeYDL:
+            def __init__(self, opts):
+                self.opts = opts
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def extract_info(self, url, download=False):
+                return fake_info
+
+        with mock.patch("gui.backend.YoutubeDL", _FakeYDL):
+            info = fetch_video_info("https://example.com/v", threading.Event())
+
+        self.assertEqual(info.heights, [1080, 720])
+        self.assertEqual(len(info.quality_options), 2)
+        self.assertEqual(info.quality_options[0].fps, 60)
+        self.assertEqual(info.quality_options[0].estimated_bytes, 22 * 1024 * 1024)
+        self.assertIn("1080p", info.quality_options[0].label)
+        self.assertIn("60fps", info.quality_options[0].label)
+        self.assertIn("Mevcut kaliteler: 1080p, 720p", info.formats_summary)
+        self.assertIn("mp4", info.formats_summary)
+        self.assertIn("webm", info.formats_summary)
+
+    def test_parse_timestamp(self) -> None:
+        self.assertIsNone(parse_timestamp(""))
+        self.assertEqual(parse_timestamp("90"), 90.0)
+        self.assertEqual(parse_timestamp("1:30"), 90.0)
+        self.assertEqual(parse_timestamp("01:02:03"), 3723.0)
+        with self.assertRaises(ValueError):
+            parse_timestamp("abc")
+        with self.assertRaises(ValueError):
+            parse_timestamp("-5")
+
+    def test_build_ydl_options_playlist_and_extra_features(self) -> None:
+        req = DownloadRequest(
+            url="https://example.com/playlist?list=PL123",
+            output_dir="/tmp/dl",
+            mode="video",
+            video_quality="1080",
+            video_format="mp4",
+            ffmpeg_location="/usr/bin/ffmpeg",
+            download_playlist=True,
+            playlist_items="1-5",
+            download_subs=True,
+            sub_langs="tr,en",
+            embed_subs=True,
+            time_start="00:10",
+            time_end="01:30",
+            embed_metadata=True,
+            sponsorblock=True,
+            cookies_browser="chrome",
+        )
+        opts = build_ydl_options(req)
+        self.assertFalse(opts["noplaylist"])
+        self.assertTrue(opts["ignoreerrors"])
+        self.assertTrue(opts["windowsfilenames"])
+        self.assertTrue(opts["continuedl"])
+        self.assertEqual(opts["playlist_items"], "1-5")
+        self.assertIn("%(playlist_title,title).80s", opts["outtmpl"])
+        self.assertIn("%(playlist_index)02d", opts["outtmpl"])
+        self.assertTrue(opts["writesubtitles"])
+        self.assertTrue(opts["writeautomaticsub"])
+        self.assertEqual(opts["subtitleslangs"], ["tr", "en"])
+        self.assertTrue(opts["writethumbnail"])
+        self.assertEqual(opts["cookiesfrombrowser"], ("chrome", None, None, None))
+        self.assertTrue(callable(opts["download_ranges"]))
+
+        pp_keys = [pp["key"] for pp in opts["postprocessors"]]
+        self.assertIn("SponsorBlock", pp_keys)
+        self.assertIn("ModifyChapters", pp_keys)
+        self.assertIn("FFmpegVideoRemuxer", pp_keys)
+        self.assertIn("FFmpegEmbedSubtitle", pp_keys)
+        self.assertIn("FFmpegMetadata", pp_keys)
+        self.assertIn("EmbedThumbnail", pp_keys)
+
+    def test_build_ydl_options_time_range_validation_and_ffmpeg_guards(self) -> None:
+        req_bad_range = DownloadRequest(
+            url="https://example.com/v",
+            output_dir="/tmp",
+            ffmpeg_location="/usr/bin/ffmpeg",
+            time_start="02:00",
+            time_end="01:00",
+        )
+        with self.assertRaises(ValueError):
+            build_ydl_options(req_bad_range)
+
+        req_range_no_ff = DownloadRequest(
+            url="https://example.com/v",
+            output_dir="/tmp",
+            ffmpeg_location=None,
+            time_start="00:10",
+        )
+        with self.assertRaises(RuntimeError):
+            build_ydl_options(req_range_no_ff)
+
+        req_sb_no_ff = DownloadRequest(
+            url="https://example.com/v",
+            output_dir="/tmp",
+            ffmpeg_location=None,
+            sponsorblock=True,
+        )
+        with self.assertRaises(RuntimeError):
+            build_ydl_options(req_sb_no_ff)
+
+    def test_single_video_subfolder_and_download_archive(self) -> None:
+        req = DownloadRequest(
+            url="https://example.com/v",
+            output_dir="/tmp/dl",
+            download_playlist=False,
+            download_archive="/tmp/dl/.ytdlp_archives/abc123.txt",
+        )
+        opts = build_ydl_options(req)
+        normalized = opts["outtmpl"].replace("\\", "/")
+        self.assertTrue(normalized.endswith("%(title).80s/%(title).80s [%(id)s].%(ext)s"))
+        self.assertTrue(opts["windowsfilenames"])
+        self.assertTrue(opts["continuedl"])
+        self.assertEqual(opts["download_archive"], "/tmp/dl/.ytdlp_archives/abc123.txt")
+
+    def test_format_and_parse_playlist_range(self) -> None:
+        self.assertEqual(format_playlist_range([]), "")
+        self.assertEqual(format_playlist_range([5]), "5")
+        self.assertEqual(format_playlist_range([9, 1, 3, 2, 5, 8, 5, 0, -2]), "1-3,5,8-9")
+
+        self.assertEqual(parse_playlist_range("", 5), {1, 2, 3, 4, 5})
+        self.assertEqual(parse_playlist_range("", 0), set())
+        self.assertEqual(parse_playlist_range("1-3,5", 10), {1, 2, 3, 5})
+        self.assertEqual(parse_playlist_range("1:3, 5", 10), {1, 2, 3, 5})
+        self.assertEqual(parse_playlist_range("5-3", 10), {3, 4, 5})
+        self.assertEqual(parse_playlist_range("-2, 4-, 99, abc", 5), {1, 2, 4, 5})
+
+    def test_fetch_video_info_extracts_playlist_entries(self) -> None:
+        fake_playlist = {
+            "_type": "playlist",
+            "title": "Örnek Liste",
+            "uploader": "Kanalım",
+            "entries": [
+                {"id": "v1", "title": "Birinci Video", "duration": 65, "formats": []},
+                None,
+                {"id": "v3", "title": "Üçüncü Video", "duration": 125},
+            ],
+        }
+        seen_opts: dict[str, object] = {}
+
+        class _FakeYDL:
+            def __init__(self, opts):
+                seen_opts.update(opts)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def extract_info(self, url, download=False):
+                return fake_playlist
+
+        with mock.patch("gui.backend.YoutubeDL", _FakeYDL):
+            info = fetch_video_info(
+                "https://example.com/playlist?list=PL1",
+                threading.Event(),
+                include_playlist=True,
+            )
+
+        self.assertFalse(seen_opts["noplaylist"])
+        self.assertTrue(info.is_playlist)
+        self.assertEqual(info.playlist_count, 3)
+        self.assertEqual(len(info.playlist_entries), 2)
+        self.assertEqual(info.playlist_entries[0].index, 1)
+        self.assertEqual(info.playlist_entries[0].title, "Birinci Video")
+        self.assertEqual(info.playlist_entries[0].duration_str, "1:05")
+        self.assertEqual(info.playlist_entries[1].index, 3)
+        self.assertEqual(info.playlist_entries[1].video_id, "v3")
+        self.assertEqual(info.playlist_entries[1].duration_str, "2:05")
+
+    def test_compute_archive_path(self) -> None:
+        p1 = compute_archive_path("/tmp/dl", "https://example.com/p1", "video", True)
+        p2 = compute_archive_path("/tmp/dl", "https://example.com/p1", "video", True)
+        p3 = compute_archive_path("/tmp/dl", "https://example.com/p1", "audio", True)
+        self.assertEqual(p1, p2)
+        self.assertNotEqual(p1, p3)
+        self.assertIn(".ytdlp_archives", p1)
+        self.assertTrue(p1.endswith(".txt"))
+
+
+class HistoryTests(unittest.TestCase):
+    def test_history_cap_at_20_delete_and_clear(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            hist_path = Path(tmp) / "history.json"
+            for i in range(25):
+                add_history_entry(
+                    HistoryEntry(
+                        timestamp=f"04.12.2026 09:{i:02d}",
+                        title=f"Video {i}",
+                        url=f"https://example.com/{i}",
+                        mode="Video",
+                        output_format="MP4",
+                        output_dir=tmp,
+                        status="Tamamlandı",
+                    ),
+                    history_path=hist_path,
+                )
+
+            loaded = load_history(hist_path)
+            self.assertEqual(len(loaded), 20)
+            self.assertEqual(loaded[0].title, "Video 24")
+            self.assertEqual(loaded[-1].title, "Video 5")
+
+            after_del = delete_history_entry(0, hist_path)
+            self.assertEqual(len(after_del), 19)
+            self.assertEqual(after_del[0].title, "Video 23")
+
+            cleared = clear_history(hist_path)
+            self.assertEqual(cleared, [])
+            self.assertEqual(load_history(hist_path), [])
+
+    def test_history_corrupt_json_returns_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            hist_path = Path(tmp) / "history.json"
+            hist_path.write_text("{corrupt", encoding="utf-8")
+            self.assertEqual(load_history(hist_path), [])
+
+    def test_history_resume_metadata_legacy_compat_and_upsert(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            hist_path = Path(tmp) / "history.json"
+            legacy_payload = [
+                {
+                    "timestamp": "01.12.2026 10:00",
+                    "title": "Eski Kayıt",
+                    "url": "https://example.com/old",
+                    "mode": "Video",
+                    "output_format": "MP4",
+                    "output_dir": tmp,
+                    "status": "Tamamlandı",
+                    "filepath": "",
+                }
+            ]
+            hist_path.write_text(json.dumps(legacy_payload), encoding="utf-8")
+            loaded_legacy = load_history(hist_path)
+            self.assertEqual(len(loaded_legacy), 1)
+            self.assertFalse(loaded_legacy[0].is_playlist)
+            self.assertEqual(loaded_legacy[0].archive_file, "")
+            self.assertEqual(loaded_legacy[0].request_params, {})
+            self.assertFalse(loaded_legacy[0].is_unfinished())
+
+            archive = str(Path(tmp) / ".ytdlp_archives" / "pl1.txt")
+            cancelled = HistoryEntry(
+                timestamp="04.12.2026 10:15",
+                title="Yarım Liste",
+                url="https://example.com/pl",
+                mode="Liste (Video)",
+                output_format="MP4",
+                output_dir=tmp,
+                status="İptal",
+                is_playlist=True,
+                archive_file=archive,
+                request_params={"mode": "video", "playlist_items": "1-3,5"},
+            )
+            self.assertTrue(cancelled.is_unfinished())
+            upsert_history_entry(cancelled, history_path=hist_path, replace_archive=archive)
+            after_cancel = load_history(hist_path)
+            self.assertEqual(len(after_cancel), 2)
+            self.assertEqual(after_cancel[0].archive_file, archive)
+            self.assertEqual(after_cancel[0].request_params["playlist_items"], "1-3,5")
+
+            resumed_done = HistoryEntry(
+                timestamp="04.12.2026 10:20",
+                title="Yarım Liste",
+                url="https://example.com/pl",
+                mode="Liste (Video)",
+                output_format="MP4",
+                output_dir=tmp,
+                status="Tamamlandı",
+                is_playlist=True,
+                archive_file="",
+                request_params={"mode": "video", "playlist_items": "1-3,5"},
+            )
+            upsert_history_entry(resumed_done, history_path=hist_path, replace_archive=archive)
+            after_done = load_history(hist_path)
+            self.assertEqual(len(after_done), 2)
+            self.assertEqual(after_done[0].status, "Tamamlandı")
+            self.assertEqual(after_done[0].archive_file, "")
+            self.assertEqual(after_done[1].title, "Eski Kayıt")
+
+
+class UpdaterTests(unittest.TestCase):
+    def test_parse_version_tuple_and_asset_selection(self) -> None:
+        self.assertEqual(parse_version_tuple("gui-v1.2.3"), (1, 2, 3))
+        self.assertEqual(parse_version_tuple("2026.12.04"), (2026, 12, 4))
+
+        assets = [
+            {"name": "yt-dlp-gui-linux", "browser_download_url": "https://example.com/linux"},
+            {"name": "yt-dlp-gui-windows.exe", "browser_download_url": "https://example.com/win.exe"},
+        ]
+        self.assertEqual(select_platform_asset(assets, "win32"), "https://example.com/win.exe")
+        self.assertEqual(select_platform_asset(assets, "linux"), "https://example.com/linux")
+
+    def test_check_for_updates_handles_404(self) -> None:
+        def _fake_404(req, timeout=8):
+            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+
+        res = check_for_updates(opener=_fake_404)
+        self.assertFalse(res.has_update)
+        self.assertIn("Henüz yayınlanmış", res.status_message)
+
+    def test_check_for_updates_detects_new_release(self) -> None:
+        payload = {
+            "tag_name": "gui-v9.9.9",
+            "html_url": "https://github.com/yeniufuklar-com/yt-dlp/releases/tag/gui-v9.9.9",
+            "body": "Yeni özellikler",
+            "assets": [
+                {"name": "yt-dlp-gui-windows.exe", "browser_download_url": "https://example.com/win.exe"},
+            ],
+        }
+
+        class _FakeResp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.close()
+
+        def _fake_ok(req, timeout=8):
+            return _FakeResp(json.dumps(payload).encode("utf-8"))
+
+        res = check_for_updates(opener=_fake_ok)
+        self.assertTrue(res.has_update)
+        self.assertEqual(res.latest_version, "gui-v9.9.9")
+
+    def test_download_release_binary_with_progress(self) -> None:
+        data = b"A" * 1024
+
+        class _FakeStream(io.BytesIO):
+            headers = {"Content-Length": str(len(data))}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.close()
+
+        seen_progress: list[tuple[float, int, int]] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "app.bin"
+            out = download_release_binary(
+                "https://example.com/app.bin",
+                dest,
+                progress_cb=lambda p, d, t: seen_progress.append((p, d, t)),
+                opener=lambda req, timeout=30: _FakeStream(data),
+            )
+            self.assertEqual(out, dest)
+            self.assertEqual(dest.read_bytes(), data)
+            self.assertTrue(seen_progress)
+            self.assertEqual(seen_progress[-1][0], 100.0)
+
+    def test_apply_binary_update_posix_replaces_file(self) -> None:
+        if sys.platform == "win32":
+            self.skipTest("POSIX-specific replacement test")
+        new_bytes = b"#!/bin/sh\necho updated\n"
+
+        class _FakeStream(io.BytesIO):
+            headers = {"Content-Length": str(len(new_bytes))}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.close()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            exe_path = Path(tmp) / "yt-dlp-gui"
+            exe_path.write_bytes(b"old-binary")
+            res = apply_binary_update(
+                "https://example.com/yt-dlp-gui",
+                current_exe=exe_path,
+                restart=False,
+                opener=lambda req, timeout=30: _FakeStream(new_bytes),
+            )
+            self.assertTrue(res.success)
+            self.assertTrue(res.needs_restart)
+            self.assertEqual(exe_path.read_bytes(), new_bytes)
+
+    def test_create_windows_swap_script_contents(self) -> None:
+        bat = _create_windows_swap_script(
+            Path("C:/app/yt-dlp-gui.exe"),
+            Path("C:/app/yt-dlp-gui.exe.new.exe"),
+            restart=True,
+        )
+        try:
+            content = bat.read_text(encoding="utf-8")
+            self.assertIn("move /Y", content)
+            self.assertIn("yt-dlp-gui.exe.new.exe", content)
+            self.assertIn('start "" "C:/app/yt-dlp-gui.exe"' if "/" in content else "yt-dlp-gui.exe", content)
+            self.assertIn('del "%~f0"', content)
+        finally:
+            if bat.exists():
+                bat.unlink()
+
+    def test_check_and_apply_git_updates_mocked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".git").mkdir()
+
+            def _fake_git(args, cwd, timeout=20):
+                if args == ["fetch", "origin"]:
+                    return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+                if args == ["rev-parse", "--abbrev-ref", "HEAD"]:
+                    return subprocess.CompletedProcess(args, 0, stdout="master\n", stderr="")
+                if args == ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]:
+                    return subprocess.CompletedProcess(args, 0, stdout="origin/master\n", stderr="")
+                if args == ["rev-parse", "--short", "HEAD"]:
+                    return subprocess.CompletedProcess(args, 0, stdout="1111111\n", stderr="")
+                if args == ["rev-parse", "--short", "origin/master"]:
+                    return subprocess.CompletedProcess(args, 0, stdout="2222222\n", stderr="")
+                if args == ["rev-list", "--count", "HEAD..origin/master"]:
+                    return subprocess.CompletedProcess(args, 0, stdout="3\n", stderr="")
+                if args == ["pull", "--ff-only", "origin", "master"]:
+                    return subprocess.CompletedProcess(args, 0, stdout="Updating 1111111..2222222\n", stderr="")
+                raise AssertionError(f"Unexpected git args: {args}")
+
+            with mock.patch("gui.updater.shutil.which", return_value="/usr/bin/git"), mock.patch(
+                "gui.updater._run_git", side_effect=_fake_git
+            ):
+                chk = check_git_updates(repo_root=root)
+                self.assertTrue(chk.has_update)
+                self.assertEqual(chk.source_type, "git")
+                self.assertIn("3 yeni güncelleme", chk.status_message)
+
+                applied = apply_git_update(repo_root=root)
+                self.assertTrue(applied.success)
+                self.assertTrue(applied.needs_restart)
+
+    def test_update_cli_parse_args(self) -> None:
+        ns = parse_update_args(["--check", "--yes", "--no-restart"])
+        self.assertTrue(ns.check)
+        self.assertTrue(ns.yes)
+        self.assertTrue(ns.no_restart)
+
+    def test_check_fork_branch_updates_mocked(self) -> None:
+        class _FakeResp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.close()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            save_build_meta(
+                {"fork_repo": "yeniufuklar-com/yt-dlp", "branch": "master", "commit": "aaaa1111"},
+                repo_root=root,
+            )
+
+            res_new = check_fork_branch_updates(
+                repo_root=root,
+                opener=lambda req, timeout=10: _FakeResp(json.dumps({"sha": "bbbb2222"}).encode("utf-8")),
+            )
+            self.assertTrue(res_new.has_update)
+            self.assertEqual(res_new.source_type, "zip")
+            self.assertEqual(res_new.notes, "bbbb2222")
+
+            res_same = check_fork_branch_updates(
+                repo_root=root,
+                opener=lambda req, timeout=10: _FakeResp(json.dumps({"sha": "aaaa1111"}).encode("utf-8")),
+            )
+            self.assertFalse(res_same.has_update)
+
+    def test_apply_zip_source_update_preserves_config(self) -> None:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("yt-dlp-master/yt_dlp/__init__.py", "# updated yt_dlp\n")
+            zf.writestr("yt-dlp-master/gui/__init__.py", "APP_VERSION = '2.0.0'\n")
+            zf.writestr("yt-dlp-master/gui/config.json", '{"mode": "audio"}\n')
+        zip_bytes = buf.getvalue()
+
+        class _FakeZipResp(io.BytesIO):
+            headers = {"Content-Length": str(len(zip_bytes))}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.close()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "gui").mkdir()
+            (root / "yt_dlp").mkdir()
+            (root / "gui" / "config.json").write_text('{"mode": "video"}\n', encoding="utf-8")
+
+            res = apply_zip_source_update(
+                "https://github.com/yeniufuklar-com/yt-dlp/archive/refs/heads/master.zip",
+                target_root=root,
+                new_commit="cccc3333",
+                opener=lambda req, timeout=60: _FakeZipResp(zip_bytes),
+            )
+            self.assertTrue(res.success)
+            self.assertTrue(res.needs_restart)
+            self.assertEqual((root / "yt_dlp" / "__init__.py").read_text(encoding="utf-8"), "# updated yt_dlp\n")
+            self.assertEqual((root / "gui" / "__init__.py").read_text(encoding="utf-8"), "APP_VERSION = '2.0.0'\n")
+            # Mevcut config.json korunmuş olmalı
+            self.assertEqual((root / "gui" / "config.json").read_text(encoding="utf-8"), '{"mode": "video"}\n')
+            meta = load_build_meta(root)
+            self.assertEqual(meta.get("commit"), "cccc3333")
+
+    def test_create_zip_package_contents(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_zip = Path(tmp) / "test-portable.zip"
+            produced = create_zip_package(output_path=out_zip, repo_root=REPO_ROOT)
+            self.assertTrue(produced.is_file())
+            with zipfile.ZipFile(produced, "r") as zf:
+                names = set(zf.namelist())
+                self.assertIn("yt-dlp-gui/install_windows.bat", names)
+                self.assertIn("yt-dlp-gui/install_linux.sh", names)
+                self.assertIn("yt-dlp-gui/KURULUM.txt", names)
+                self.assertIn("yt-dlp-gui/gui/.build_meta.json", names)
+                self.assertIn("yt-dlp-gui/gui/win_shortcut.py", names)
+                self.assertIn("yt-dlp-gui/gui/history.py", names)
+                self.assertIn("yt-dlp-gui/yt_dlp/__init__.py", names)
+                self.assertNotIn("yt-dlp-gui/gui/config.json", names)
+                self.assertNotIn("yt-dlp-gui/gui/history.json", names)
+
+                sh_info = zf.getinfo("yt-dlp-gui/install_linux.sh")
+                unix_mode = (sh_info.external_attr >> 16) & 0o777
+                self.assertEqual(unix_mode, 0o755)
+
+                meta = json.loads(zf.read("yt-dlp-gui/gui/.build_meta.json").decode("utf-8"))
+                self.assertTrue(meta.get("app_version"))
+
+                bat_bytes = zf.read("yt-dlp-gui/install_windows.bat")
+                self.assertIn(b"\r\n", bat_bytes)
+                self.assertNotIn(b"\n", bat_bytes.replace(b"\r\n", b""))
+
+    def test_bump_minor_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            init_file = Path(tmp) / "__init__.py"
+            init_file.write_text('APP_NAME = "MCD YouTube İndirici"\nAPP_VERSION = "1.0.0"\n', encoding="utf-8")
+            old1, new1 = bump_minor_version(init_file)
+            self.assertEqual((old1, new1), ("1.0.0", "1.1.0"))
+            self.assertEqual(read_version(init_file), "1.1.0")
+
+            init_file.write_text('APP_VERSION = "1.2.5"\n', encoding="utf-8")
+            old2, new2 = bump_minor_version(init_file)
+            self.assertEqual((old2, new2), ("1.2.5", "1.3.0"))
+
+    def test_bump_patch_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            init_file = Path(tmp) / "__init__.py"
+            init_file.write_text('APP_NAME = "MCD YouTube İndirici"\nAPP_VERSION = "1.2.0"\n', encoding="utf-8")
+            old1, new1 = bump_patch_version(init_file)
+            self.assertEqual((old1, new1), ("1.2.0", "1.2.1"))
+            old2, new2 = bump_patch_version(init_file)
+            self.assertEqual((old2, new2), ("1.2.1", "1.2.2"))
+            self.assertEqual(read_version(init_file), "1.2.2")
+
+    def test_win_shortcut_vbs_generation_for_relocated_desktop(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vbs_launcher = write_vbs_launcher(Path(tmp))
+            raw_bytes = vbs_launcher.read_bytes()
+            self.assertNotIn(b"\r\r\n", raw_bytes)
+            raw_bytes.decode("ascii")  # Saf ASCII olmalı
+            self.assertIn("GetParentFolderName(WScript.ScriptFullName)", raw_bytes.decode("ascii"))
+
+            gui_bat, update_bat = write_batch_launchers(Path(tmp))
+            for bat in (gui_bat, update_bat):
+                b = bat.read_bytes()
+                self.assertIn(b"\r\n", b)
+                self.assertNotIn(b"\n", b.replace(b"\r\n", b""))
+            self.assertIn(b"-m gui", gui_bat.read_bytes())
+            self.assertIn(rb"gui\update.py", update_bat.read_bytes())
+
+        self.assertEqual(str(sanitize_cli_path('"D:\\Apps\\yt-dlp\\"')), r"D:\Apps\yt-dlp")
+
+        ps_script = build_shortcut_powershell(
+            [
+                ("Kurulum klasörü", Path(r"D:\Apps\yt-dlp")),
+                ("Masaüstü", Path(r"D:\Users\Master\Desktop")),
+            ],
+            Path(r"D:\Apps\yt-dlp"),
+            r"D:\Apps\yt-dlp\.venv\Scripts\pythonw.exe",
+            "-m gui",
+        )
+        encoded = encode_powershell_command(ps_script)
+        decoded = base64.b64decode(encoded).decode("utf-16-le")
+        self.assertEqual(decoded, ps_script)
+        self.assertIn("UTF8", decoded)
+        self.assertIn(r"D:\Apps\yt-dlp\MCD YouTube İndirici.lnk", decoded)
+        self.assertIn(r"D:\Users\Master\Desktop\MCD YouTube İndirici.lnk", decoded)
+        self.assertIn(r"D:\Apps\yt-dlp\.venv\Scripts\pythonw.exe", decoded)
+        self.assertIn("-m gui", decoded)
+
+        vbs_code = build_shortcut_vbs(
+            [Path(r"D:\Apps\yt-dlp"), Path(r"D:\Users\Master\Desktop")],
+            Path(r"D:\Apps\yt-dlp"),
+        )
+        self.assertNotIn("\r\r\n", vbs_code)
+        self.assertIn(r"D:\Apps\yt-dlp\MCD YouTube İndirici.lnk", vbs_code)
+        self.assertIn(r"D:\Users\Master\Desktop\MCD YouTube İndirici.lnk", vbs_code)
+        self.assertIn("wscript.exe", vbs_code)
+        self.assertIn("//B", vbs_code)
+        self.assertNotIn("&H0130", vbs_code)
+
+    def test_installer_scripts_support_custom_dir_and_desktop_shortcut(self) -> None:
+        win_path = REPO_ROOT / "gui" / "installer" / "install_windows.bat"
+        win_bytes = win_path.read_bytes()
+        self.assertIn(b"\r\n", win_bytes)
+        self.assertNotIn(b"\n", win_bytes.replace(b"\r\n", b""))
+        win_script = win_bytes.decode("utf-8")
+        self.assertIn("set /p", win_script)
+        self.assertIn(r"gui\win_shortcut.py", win_script)
+        self.assertIn("MCD YouTube", win_script)
+        self.assertLess(win_script.index(r"gui\win_shortcut.py"), win_script.index("-m pip install"))
+        self.assertNotIn("powershell -noprofile", win_script.lower())
+
+        linux_script = (REPO_ROOT / "gui" / "installer" / "install_linux.sh").read_text(encoding="utf-8")
+        self.assertIn("read -r -p", linux_script)
+        self.assertIn("xdg-user-dir DESKTOP", linux_script)
+        self.assertIn("Masaüstü", linux_script)
+        self.assertIn("Name=MCD YouTube İndirici", linux_script)
+        self.assertIn("yt-dlp-gui.desktop", linux_script)
+
+
+if __name__ == "__main__":
+    unittest.main()

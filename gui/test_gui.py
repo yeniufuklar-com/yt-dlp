@@ -24,6 +24,7 @@ from gui.backend import (  # noqa: E402
     build_quality_label,
     build_ydl_options,
     compute_archive_path,
+    count_archive_entries,
     fetch_video_info,
     format_bytes,
     format_duration,
@@ -416,6 +417,16 @@ class BackendTests(unittest.TestCase):
         self.assertIn(".ytdlp_archives", p1)
         self.assertTrue(p1.endswith(".txt"))
 
+    def test_count_archive_entries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "missing.txt"
+            self.assertEqual(count_archive_entries(missing), 0)
+            self.assertEqual(count_archive_entries(None), 0)
+
+            archive = Path(tmp) / "archive.txt"
+            archive.write_text("youtube id1\n\nyoutube id2\n  \nyoutube id3\n", encoding="utf-8")
+            self.assertEqual(count_archive_entries(archive), 3)
+
 
 class HistoryTests(unittest.TestCase):
     def test_history_cap_at_20_delete_and_clear(self) -> None:
@@ -516,6 +527,89 @@ class HistoryTests(unittest.TestCase):
             self.assertEqual(after_done[0].archive_file, "")
             self.assertEqual(after_done[1].title, "Eski Kayıt")
 
+    def test_history_progress_counts_and_unfinished_states(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            hist_path = Path(tmp) / "history.json"
+            legacy_payload = [
+                {
+                    "timestamp": "01.12.2026 10:00",
+                    "title": "Eski Tek Video",
+                    "url": "https://example.com/1",
+                    "mode": "Video",
+                    "output_format": "MP4",
+                    "output_dir": tmp,
+                    "status": "Tamamlandı",
+                }
+            ]
+            hist_path.write_text(json.dumps(legacy_payload), encoding="utf-8")
+            legacy = load_history(hist_path)
+            self.assertEqual(legacy[0].completed_items, 0)
+            self.assertEqual(legacy[0].total_items, 0)
+            self.assertEqual(legacy[0].format_progress(), "1 / 1")
+
+            paused_pl = HistoryEntry(
+                timestamp="04.12.2026 11:00",
+                title="Python Kursu",
+                url="https://example.com/pl",
+                mode="Liste (Video)",
+                output_format="MP4",
+                output_dir=tmp,
+                status="Duraklatıldı",
+                is_playlist=True,
+                archive_file=str(Path(tmp) / "arch.txt"),
+                completed_items=3,
+                total_items=12,
+            )
+            self.assertTrue(paused_pl.is_unfinished())
+            self.assertEqual(paused_pl.format_progress(), "3 / 12 indi")
+
+            done_pl = HistoryEntry(
+                timestamp="04.12.2026 11:10",
+                title="Python Kursu",
+                url="https://example.com/pl",
+                mode="Liste (Video)",
+                output_format="MP4",
+                output_dir=tmp,
+                status="Tamamlandı",
+                is_playlist=True,
+                completed_items=12,
+                total_items=12,
+            )
+            self.assertFalse(done_pl.is_unfinished())
+            self.assertEqual(done_pl.format_progress(), "12 / 12")
+
+            empty_pl = HistoryEntry(
+                timestamp="04.12.2026 11:11",
+                title="Boş",
+                url="https://example.com/empty",
+                mode="Liste (Video)",
+                output_format="MP4",
+                output_dir=tmp,
+                status="İptal",
+                is_playlist=True,
+                archive_file="",
+            )
+            self.assertFalse(empty_pl.is_unfinished())
+            self.assertEqual(empty_pl.format_progress(), "-")
+
+            err_entry = HistoryEntry(
+                timestamp="04.12.2026 11:12",
+                title="Hatalı Video",
+                url="https://example.com/err",
+                mode="Video",
+                output_format="MP4",
+                output_dir=tmp,
+                status="Hata",
+            )
+            self.assertTrue(err_entry.is_unfinished())
+            self.assertEqual(err_entry.format_progress(), "0 / 1")
+
+            upsert_history_entry(paused_pl, history_path=hist_path)
+            reloaded = load_history(hist_path)
+            self.assertEqual(reloaded[0].completed_items, 3)
+            self.assertEqual(reloaded[0].total_items, 12)
+            self.assertEqual(reloaded[0].format_progress(), "3 / 12 indi")
+
 
 class UpdaterTests(unittest.TestCase):
     def test_parse_version_tuple_and_asset_selection(self) -> None:
@@ -560,6 +654,7 @@ class UpdaterTests(unittest.TestCase):
         res = check_for_updates(opener=_fake_ok)
         self.assertTrue(res.has_update)
         self.assertEqual(res.latest_version, "gui-v9.9.9")
+        self.assertEqual(res.status_message, "Güncelleme var")
 
     def test_download_release_binary_with_progress(self) -> None:
         data = b"A" * 1024
@@ -658,11 +753,12 @@ class UpdaterTests(unittest.TestCase):
                 chk = check_git_updates(repo_root=root)
                 self.assertTrue(chk.has_update)
                 self.assertEqual(chk.source_type, "git")
-                self.assertIn("3 yeni güncelleme", chk.status_message)
+                self.assertEqual(chk.status_message, "Güncelleme var")
 
                 applied = apply_git_update(repo_root=root)
                 self.assertTrue(applied.success)
                 self.assertTrue(applied.needs_restart)
+                self.assertNotIn("fork", applied.message.lower())
 
     def test_update_cli_parse_args(self) -> None:
         ns = parse_update_args(["--check", "--yes", "--no-restart"])
@@ -692,12 +788,14 @@ class UpdaterTests(unittest.TestCase):
             self.assertTrue(res_new.has_update)
             self.assertEqual(res_new.source_type, "zip")
             self.assertEqual(res_new.notes, "bbbb2222")
+            self.assertEqual(res_new.status_message, "Güncelleme var")
 
             res_same = check_fork_branch_updates(
                 repo_root=root,
                 opener=lambda req, timeout=10: _FakeResp(json.dumps({"sha": "aaaa1111"}).encode("utf-8")),
             )
             self.assertFalse(res_same.has_update)
+            self.assertEqual(res_same.status_message, "Programınız Güncel")
 
     def test_apply_zip_source_update_preserves_config(self) -> None:
         buf = io.BytesIO()

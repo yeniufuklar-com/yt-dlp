@@ -269,6 +269,23 @@ def compute_archive_path(output_dir: str, url: str, mode: str, is_playlist: bool
     return str(Path(output_dir) / ".ytdlp_archives" / f"{digest}.txt")
 
 
+def count_archive_entries(archive_file: str | Path | None) -> int:
+    """Arşiv dosyasındaki tamamlanmış video kayıt sayısını döndürür."""
+    if not archive_file:
+        return 0
+    path = Path(archive_file)
+    if not path.is_file():
+        return 0
+    try:
+        return sum(
+            1
+            for line in path.read_text(encoding="utf-8", errors="ignore").splitlines()
+            if line.strip()
+        )
+    except OSError:
+        return 0
+
+
 def format_playlist_range(indices: Iterable[int]) -> str:
     """Seçili 1-tabanlı video indekslerini kompakt yt-dlp aralık metnine çevirir."""
     cleaned = sorted({i for i in indices if isinstance(i, int) and i >= 1})

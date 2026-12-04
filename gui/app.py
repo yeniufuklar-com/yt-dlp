@@ -15,13 +15,14 @@ from pathlib import Path
 from tkinter import filedialog, font as tkfont, messagebox, ttk
 from typing import Any
 
-from gui import APP_NAME, APP_VERSION, FORK_REPO
+from gui import APP_NAME, APP_VERSION
 from gui.backend import (
     DownloadRequest,
     PlaylistItem,
     UserCancelledError,
     VideoInfo,
     compute_archive_path,
+    count_archive_entries,
     download_media,
     fetch_video_info,
     format_bytes,
@@ -160,6 +161,7 @@ class YtDlpGuiApp:
         self._playlist_picker_vars: dict[int, tk.BooleanVar] = {}
         self._playlist_picker_count_var: tk.StringVar | None = None
         self._open_picker_after_fetch = False
+        self._cancel_keep_resume = False
         self._download_queue: collections.deque[dict[str, Any]] = collections.deque()
         self._history_entries: list[HistoryEntry] = load_history()
 
@@ -373,7 +375,7 @@ class YtDlpGuiApp:
         ttk.Label(title_col, text=APP_NAME, style="Title.TLabel").grid(row=0, column=0, sticky="w")
         ttk.Label(
             title_col,
-            text=f"{FORK_REPO} · Sürüm {APP_VERSION}",
+            text=f"Sürüm {APP_VERSION}",
             style="Subtitle.TLabel",
         ).grid(row=1, column=0, sticky="w", pady=(1, 0))
 
@@ -795,7 +797,7 @@ class YtDlpGuiApp:
 
         self.tree_history = ttk.Treeview(
             tree_frame,
-            columns=("time", "title", "format", "status"),
+            columns=("time", "title", "format", "progress", "status"),
             show="headings",
             selectmode="browse",
             style="History.Treeview",
@@ -803,15 +805,18 @@ class YtDlpGuiApp:
         self.tree_history.heading("time", text="Tarih")
         self.tree_history.heading("title", text="Başlık")
         self.tree_history.heading("format", text="Biçim")
+        self.tree_history.heading("progress", text="İlerleme")
         self.tree_history.heading("status", text="Durum")
 
-        self.tree_history.column("time", width=118, minwidth=105, stretch=False)
-        self.tree_history.column("title", width=360, minwidth=200, stretch=True)
-        self.tree_history.column("format", width=95, minwidth=80, stretch=False)
-        self.tree_history.column("status", width=95, minwidth=80, stretch=False)
+        self.tree_history.column("time", width=110, minwidth=100, stretch=False)
+        self.tree_history.column("title", width=290, minwidth=170, stretch=True)
+        self.tree_history.column("format", width=98, minwidth=80, stretch=False)
+        self.tree_history.column("progress", width=92, minwidth=75, stretch=False)
+        self.tree_history.column("status", width=96, minwidth=80, stretch=False)
 
         self.tree_history.tag_configure("done", foreground=SUCCESS_GREEN)
-        self.tree_history.tag_configure("cancelled", foreground=WARNING_AMBER)
+        self.tree_history.tag_configure("paused", foreground=WARNING_AMBER)
+        self.tree_history.tag_configure("cancelled", foreground=TEXT_SECONDARY)
         self.tree_history.tag_configure("error", foreground=DANGER_RED)
 
         self.tree_history.grid(row=0, column=0, sticky="nsew")
@@ -1609,6 +1614,7 @@ class YtDlpGuiApp:
     def _start_download_job(self, req: DownloadRequest, meta: dict[str, Any]) -> None:
         self._active_task_kind = "download"
         self._active_download_meta = meta
+        self._cancel_keep_resume = False
         self._cancel_event.clear()
         self.var_progress.set(0.0)
         self.var_metrics.set("")
@@ -1696,6 +1702,19 @@ class YtDlpGuiApp:
             else ("Orijinal" if self.config.video_format == "original" else self.config.video_format.upper())
         )
         initial_title = self._video_info.title if (self._video_info and self._video_info.url == url) else url
+        if self.config.download_playlist:
+            if self._playlist_entries:
+                if self._playlist_selected_indices is not None:
+                    total_items = len(self._playlist_selected_indices)
+                else:
+                    total_items = len(self._playlist_entries)
+            elif self._video_info and self._video_info.url == url and self._video_info.playlist_count:
+                total_items = self._video_info.playlist_count
+            else:
+                total_items = 0
+        else:
+            total_items = 1
+
         meta: dict[str, Any] = {
             "url": url,
             "title": initial_title,
@@ -1705,6 +1724,7 @@ class YtDlpGuiApp:
             "is_playlist": self.config.download_playlist,
             "archive_file": archive_file,
             "resume_archive": archive_file,
+            "total_items": total_items,
             "request_params": self._serialize_request_params(req),
         }
 
@@ -1713,6 +1733,33 @@ class YtDlpGuiApp:
     def _on_cancel(self) -> None:
         if not self._is_busy:
             return
+        is_playlist_dl = self._active_task_kind == "download" and bool(
+            (self._active_download_meta or {}).get("is_playlist")
+        )
+        if is_playlist_dl:
+            answer = messagebox.askyesnocancel(
+                "Oynatma Listesini Durdur",
+                "İndirme durdurulacak.\n\n"
+                "Daha sonra bu listeye kaldığınız yerden devam edecek misiniz?\n\n"
+                "• Evet: Duraklat ve devam bilgilerini kaydet\n"
+                "• Hayır: Devam kaydı tutmadan tamamen iptal et\n"
+                "• Vazgeç: İndirmeye devam et",
+                parent=self.root,
+            )
+            if answer is None:
+                return
+            self._cancel_keep_resume = bool(answer)
+            self._cancel_event.set()
+            self.btn_cancel.configure(state="disabled")
+            if answer:
+                self._set_status("Duraklatılıyor, kaldığı yer kaydediliyor...")
+                self._append_log("Kullanıcı listeyi daha sonra devam etmek üzere duraklatıyor...")
+            else:
+                self._set_status("İndirme tamamen iptal ediliyor...")
+                self._append_log("Kullanıcı listeyi devam kaydı olmadan iptal etti...")
+            return
+
+        self._cancel_keep_resume = False
         self._cancel_event.set()
         self.btn_cancel.configure(state="disabled")
         self._set_status("İptal ediliyor, lütfen bekleyin...")
@@ -1722,7 +1769,7 @@ class YtDlpGuiApp:
         if self._is_busy:
             return
         self.btn_update.configure(state="disabled")
-        self._set_status("Fork üzerinden güncellemeler denetleniyor...")
+        self._set_status("Güncellemeler denetleniyor...")
 
         def _worker() -> None:
             mode = get_install_mode()
@@ -1755,8 +1802,8 @@ class YtDlpGuiApp:
     def _start_git_update(self) -> None:
         self._set_busy(True, indeterminate=True)
         self.var_metrics.set("")
-        self._set_status("Fork üzerinden güncelleme indiriliyor...")
-        self._append_log("Fork üzerinden git pull --ff-only çalıştırılıyor...")
+        self._set_status("Güncelleme indiriliyor...")
+        self._append_log("Güncelleme indiriliyor (git pull --ff-only)...")
 
         def _worker() -> None:
             res = apply_git_update()
@@ -1768,8 +1815,8 @@ class YtDlpGuiApp:
         self._set_busy(True, indeterminate=True)
         self.var_progress.set(0.0)
         self.var_metrics.set("")
-        self._set_status("Fork üzerinden yeni sürüm indiriliyor...")
-        self._append_log(f"Fork güncelleme arşivi indiriliyor: {download_url}")
+        self._set_status("Yeni sürüm indiriliyor...")
+        self._append_log(f"Güncelleme arşivi indiriliyor: {download_url}")
 
         def _progress(pct: float, downloaded: int, total: int) -> None:
             self._event_queue.put(("update_progress", (pct, downloaded, total)))
@@ -1791,10 +1838,8 @@ class YtDlpGuiApp:
 
         if result.source_type == "git":
             answer = messagebox.askyesno(
-                "Fork Güncellemesi Mevcut",
-                f"{result.status_message}\n\n"
-                f"Kaynak: {FORK_REPO}\n"
-                "Programı şimdi otomatik olarak güncellemek ister misiniz?",
+                "Güncelleme Var",
+                "Güncelleme var.\n\nProgramı şimdi otomatik olarak güncellemek ister misiniz?",
                 parent=self.root,
             )
             if answer:
@@ -1803,10 +1848,8 @@ class YtDlpGuiApp:
 
         if result.source_type == "zip":
             answer = messagebox.askyesno(
-                "Fork Güncellemesi Mevcut",
-                f"{result.status_message}\n\n"
-                f"Kaynak: {FORK_REPO}\n"
-                "Programı şimdi fork üzerinden otomatik olarak güncellemek ister misiniz?",
+                "Güncelleme Var",
+                "Güncelleme var.\n\nProgramı şimdi otomatik olarak güncellemek ister misiniz?",
                 parent=self.root,
             )
             if answer:
@@ -1815,10 +1858,8 @@ class YtDlpGuiApp:
 
         if is_frozen_app() and result.download_url:
             answer = messagebox.askyesno(
-                "Yeni Sürüm Mevcut",
-                f"{result.status_message}\n\n"
-                f"Kaynak: {FORK_REPO}\n"
-                "Program şimdi otomatik olarak indirilip güncellensin mi?",
+                "Güncelleme Var",
+                "Güncelleme var.\n\nProgramı şimdi otomatik olarak güncellemek ister misiniz?",
                 parent=self.root,
             )
             if answer:
@@ -1827,16 +1868,19 @@ class YtDlpGuiApp:
 
         target = result.download_url or result.release_url
         answer = messagebox.askyesno(
-            "Yeni Sürüm Mevcut",
-            f"{result.status_message}\n\n"
-            f"Kaynak: {FORK_REPO}\n"
-            "İndirme sayfasını tarayıcıda açmak ister misiniz?",
+            "Güncelleme Var",
+            "Güncelleme var.\n\nİndirme sayfasını tarayıcıda açmak ister misiniz?",
             parent=self.root,
         )
         if answer and target:
             webbrowser.open(target)
 
-    def _record_download_history(self, status: str, filepath: str = "") -> None:
+    def _record_download_history(
+        self,
+        status: str,
+        filepath: str = "",
+        keep_archive: bool = False,
+    ) -> None:
         if not self._active_download_meta:
             return
         meta = self._active_download_meta
@@ -1848,7 +1892,25 @@ class YtDlpGuiApp:
 
         archive_file = str(meta.get("archive_file") or "")
         resume_archive = str(meta.get("resume_archive") or archive_file)
-        saved_archive = "" if status == "Tamamlandı" else archive_file
+        is_playlist = bool(meta.get("is_playlist", False))
+        archive_count = count_archive_entries(archive_file)
+        total_items = int(meta.get("total_items") or (0 if is_playlist else 1))
+
+        if status == "Tamamlandı":
+            if is_playlist:
+                completed_items = max(archive_count, total_items) if total_items > 0 else archive_count
+                total_items = max(total_items, completed_items)
+            else:
+                completed_items = 1
+                total_items = 1
+        else:
+            completed_items = archive_count if is_playlist else 0
+            if is_playlist and completed_items > total_items:
+                total_items = completed_items
+
+        if not keep_archive and archive_file:
+            self._cleanup_archive_file(archive_file)
+        saved_archive = archive_file if keep_archive else ""
 
         entry = HistoryEntry(
             timestamp=HistoryEntry.now_timestamp(),
@@ -1859,8 +1921,10 @@ class YtDlpGuiApp:
             output_dir=str(meta["output_dir"]),
             status=status,
             filepath=filepath,
-            is_playlist=bool(meta.get("is_playlist", False)),
+            is_playlist=is_playlist,
             archive_file=saved_archive,
+            completed_items=completed_items,
+            total_items=total_items,
             request_params=dict(meta.get("request_params") or {}),
         )
         if resume_archive:
@@ -1875,6 +1939,8 @@ class YtDlpGuiApp:
         for idx, entry in enumerate(self._history_entries):
             if entry.status == "Tamamlandı":
                 tag = "done"
+            elif entry.status == "Duraklatıldı":
+                tag = "paused"
             elif entry.status == "İptal":
                 tag = "cancelled"
             else:
@@ -1883,7 +1949,13 @@ class YtDlpGuiApp:
                 "",
                 "end",
                 iid=str(idx),
-                values=(entry.timestamp, entry.title, f"{entry.mode} ({entry.output_format})", entry.status),
+                values=(
+                    entry.timestamp,
+                    entry.title,
+                    f"{entry.mode} ({entry.output_format})",
+                    entry.format_progress(),
+                    entry.status,
+                ),
                 tags=(tag,),
             )
 
@@ -1919,10 +1991,16 @@ class YtDlpGuiApp:
 
         is_unfinished = entry.is_unfinished()
         if not is_unfinished:
+            prompt_text = (
+                "Bu indirme devam kaydı tutulmadan iptal edilmiş.\n"
+                "Yeniden başlatmak / kuyruğa eklemek ister misiniz?"
+                if entry.status == "İptal"
+                else "Bu indirme daha önce tamamlanmış görünüyor.\n"
+                "Yine de kuyruğa ekleyip tekrar indirmek ister misiniz?"
+            )
             confirm = messagebox.askyesno(
                 "Tekrar İndir",
-                "Bu indirme daha önce tamamlanmış görünüyor.\n"
-                "Yine de kuyruğa ekleyip tekrar indirmek istiyor musunuz?",
+                prompt_text,
                 parent=self.root,
             )
             if not confirm:
@@ -1948,6 +2026,7 @@ class YtDlpGuiApp:
             "is_playlist": req.download_playlist,
             "archive_file": req.download_archive or "",
             "resume_archive": entry.archive_file if is_unfinished else (req.download_archive or ""),
+            "total_items": entry.total_items if entry.total_items > 0 else (0 if req.download_playlist else 1),
             "request_params": self._serialize_request_params(req),
         }
 
@@ -2073,7 +2152,6 @@ class YtDlpGuiApp:
             self._handle_progress(payload)
         elif kind == "download_ok":
             self._active_task_kind = None
-            archive_to_clean = str((self._active_download_meta or {}).get("archive_file") or "")
             self._set_busy(False, indeterminate=False)
             self.var_progress.set(100.0)
             self.var_metrics.set("%100")
@@ -2082,8 +2160,7 @@ class YtDlpGuiApp:
             msg = f"İndirme tamamlandı: {filename}" if filename else "İndirme başarıyla tamamlandı."
             self._set_status(msg, is_success=True)
             self._append_log(msg)
-            self._cleanup_archive_file(archive_to_clean)
-            self._record_download_history("Tamamlandı", filepath=filepath)
+            self._record_download_history("Tamamlandı", filepath=filepath, keep_archive=False)
             if self._download_queue:
                 self._start_next_queued_download()
         elif kind == "task_error":
@@ -2097,16 +2174,22 @@ class YtDlpGuiApp:
                 self._last_fetched_url = ""
                 self._open_picker_after_fetch = False
             if is_cancel:
-                self._set_status("İşlem iptal edildi.")
-                self._append_log("İşlem iptal edildi.")
-                if was_download:
-                    self._record_download_history("İptal")
+                is_playlist_dl = bool((self._active_download_meta or {}).get("is_playlist", False))
+                if was_download and is_playlist_dl and self._cancel_keep_resume:
+                    self._set_status("Liste duraklatıldı. Geçmişten kaldığınız yerden devam edebilirsiniz.")
+                    self._append_log("Liste duraklatıldı ve devam arşivi kaydedildi.")
+                    self._record_download_history("Duraklatıldı", keep_archive=True)
+                else:
+                    self._set_status("İşlem iptal edildi.")
+                    self._append_log("İşlem iptal edildi.")
+                    if was_download:
+                        self._record_download_history("İptal", keep_archive=False)
             else:
                 friendly = translate_error(payload)
                 self._set_status(friendly, is_error=True)
                 self._append_log(f"HATA DETAYI: {payload}")
                 if was_download:
-                    self._record_download_history("Hata")
+                    self._record_download_history("Hata", keep_archive=True)
             if self._download_queue:
                 if was_download and is_cancel:
                     proceed = messagebox.askyesno(
@@ -2171,11 +2254,15 @@ class YtDlpGuiApp:
                         os.execv(sys.executable, [sys.executable, "-m", "gui"])
 
     def _handle_progress(self, data: dict[str, Any]) -> None:
-        if self._active_download_meta and data.get("title"):
-            self._active_download_meta["title"] = str(data["title"])
-
         pl_index = data.get("playlist_index")
         pl_count = data.get("playlist_count")
+        if self._active_download_meta is not None:
+            if data.get("title"):
+                self._active_download_meta["title"] = str(data["title"])
+            if isinstance(pl_count, int) and pl_count > 0:
+                prev_total = int(self._active_download_meta.get("total_items") or 0)
+                if prev_total <= 0 or pl_count > prev_total:
+                    self._active_download_meta["total_items"] = pl_count
         pl_prefix = f"{pl_index} / {pl_count} · " if pl_index and pl_count else (f"#{pl_index} · " if pl_index else "")
 
         phase = data.get("phase")

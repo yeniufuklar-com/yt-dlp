@@ -24,10 +24,12 @@ class HistoryEntry:
     mode: str
     output_format: str
     output_dir: str
-    status: str  # "Tamamlandı" | "İptal" | "Hata"
+    status: str  # "Tamamlandı" | "Duraklatıldı" | "İptal" | "Hata"
     filepath: str = ""
     is_playlist: bool = False
     archive_file: str = ""
+    completed_items: int = 0
+    total_items: int = 0
     request_params: dict[str, Any] = field(default_factory=dict)
 
     @staticmethod
@@ -36,12 +38,37 @@ class HistoryEntry:
 
     def is_unfinished(self) -> bool:
         """İndirmenin yarım kalıp kalmadığını döndürür."""
-        return self.status in ("İptal", "Hata")
+        if self.status in ("Duraklatıldı", "Hata"):
+            return True
+        if self.status == "İptal" and bool(self.archive_file):
+            return True
+        return False
+
+    def format_progress(self) -> str:
+        """Geçmiş tablosu için indirilen / toplam öğe metnini üretir."""
+        if self.is_playlist:
+            if self.total_items > 0:
+                if self.status == "Tamamlandı" and self.completed_items >= self.total_items:
+                    return f"{self.completed_items} / {self.total_items}"
+                return f"{self.completed_items} / {self.total_items} indi"
+            if self.completed_items > 0:
+                return f"{self.completed_items} indi"
+            return "-"
+        if self.total_items > 0:
+            return f"{self.completed_items} / {self.total_items}"
+        return "1 / 1" if self.status == "Tamamlandı" else "0 / 1"
 
 
 def get_history_path() -> Path:
     """Taşınabilir history.json dosya yolunu config.json ile aynı klasörde döndürür."""
     return get_config_path().with_name(HISTORY_FILENAME)
+
+
+def _safe_int(val: Any) -> int:
+    try:
+        return max(0, int(val))
+    except (TypeError, ValueError):
+        return 0
 
 
 def load_history(history_path: Path | None = None) -> list[HistoryEntry]:
@@ -69,6 +96,8 @@ def load_history(history_path: Path | None = None) -> list[HistoryEntry]:
                     filepath=str(item.get("filepath", "")),
                     is_playlist=bool(item.get("is_playlist", False)),
                     archive_file=str(item.get("archive_file", "")),
+                    completed_items=_safe_int(item.get("completed_items", 0)),
+                    total_items=_safe_int(item.get("total_items", 0)),
                     request_params=(
                         dict(item["request_params"])
                         if isinstance(item.get("request_params"), dict)

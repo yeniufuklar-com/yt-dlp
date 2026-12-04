@@ -238,9 +238,9 @@ def check_for_updates(
 
     has_update = latest_tuple > current_tuple
     if has_update:
-        msg = f"Yeni sürüm mevcut: {tag} (Mevcut: {current_cmp})"
+        msg = "Güncelleme var"
     else:
-        msg = f"Uygulamanız güncel (Mevcut: {current_cmp}, En son: {tag})."
+        msg = "Programınız Güncel"
 
     return UpdateCheckResult(
         has_update=has_update,
@@ -304,13 +304,13 @@ def check_git_updates(repo_root: Path | None = None, repo: str = FORK_REPO) -> U
             release_url=release_url,
             download_url="",
             notes="",
-            status_message="Fork (origin) deposuna ulaşılamadı. İnternet bağlantınızı kontrol edin.",
+            status_message="Güncelleme sunucusuna ulaşılamadı. İnternet bağlantınızı kontrol edin.",
             source_type="git",
         )
 
     if fetch_res.returncode != 0:
         err = (fetch_res.stderr or fetch_res.stdout or "").strip().splitlines()
-        detail = err[0] if err else "git fetch hatası"
+        detail = err[0] if err else "bağlantı hatası"
         return UpdateCheckResult(
             has_update=False,
             current_version=get_current_app_version(),
@@ -318,7 +318,7 @@ def check_git_updates(repo_root: Path | None = None, repo: str = FORK_REPO) -> U
             release_url=release_url,
             download_url="",
             notes="",
-            status_message=f"Fork deposu denetlenemedi: {detail}",
+            status_message=f"Güncelleme denetlenemedi: {detail}",
             source_type="git",
         )
 
@@ -359,7 +359,7 @@ def check_git_updates(repo_root: Path | None = None, repo: str = FORK_REPO) -> U
             release_url=release_url,
             download_url="",
             notes="",
-            status_message=f"Fork üzerinde {behind_count} yeni güncelleme (commit) var ({local_hash} -> {remote_hash}).",
+            status_message="Güncelleme var",
             source_type="git",
         )
 
@@ -370,7 +370,7 @@ def check_git_updates(repo_root: Path | None = None, repo: str = FORK_REPO) -> U
         release_url=release_url,
         download_url="",
         notes="",
-        status_message=f"Fork ile güncelsiniz ({branch} @ {local_hash}).",
+        status_message="Programınız Güncel",
         source_type="git",
     )
 
@@ -403,16 +403,16 @@ def apply_git_update(repo_root: Path | None = None) -> UpdateApplyResult:
         if "local changes" in lower or "overwritten by merge" in lower or "commit your changes" in lower:
             msg = "Yerel değişiklikler bulunduğu için otomatik güncelleme durduruldu. Değişikliklerinizi koruyup elle birleştirin."
         elif "not possible to fast-forward" in lower or "diverging" in lower:
-            msg = "Yerel dal ile fork dalı ayrışmış; veri kaybını önlemek için elle birleştirme (merge/rebase) gerekiyor."
+            msg = "Yerel sürüm ile uzak sürüm ayrışmış; veri kaybını önlemek için elle birleştirme gerekiyor."
         else:
             first_line = detail.splitlines()[0] if detail else "bilinmeyen git hatası"
-            msg = f"Fork güncellemesi uygulanamadı: {first_line}"
+            msg = f"Güncelleme uygulanamadı: {first_line}"
         return UpdateApplyResult(success=False, needs_restart=False, message=msg)
 
     return UpdateApplyResult(
         success=True,
         needs_restart=True,
-        message="Kod fork üzerinden güncellendi. Değişikliklerin geçerli olması için uygulamayı yeniden başlatın.",
+        message="Güncelleme tamamlandı. Değişikliklerin geçerli olması için uygulamayı yeniden başlatın.",
         updated_path=str(root),
     )
 
@@ -608,7 +608,7 @@ def check_fork_branch_updates(
             release_url=repo_url,
             download_url="",
             notes="",
-            status_message=f"Fork güncellemesi denetlenemedi (HTTP {exc.code}).",
+            status_message=f"Güncelleme denetlenemedi (HTTP {exc.code}).",
             source_type="zip",
         )
     except Exception:
@@ -619,7 +619,7 @@ def check_fork_branch_updates(
             release_url=repo_url,
             download_url="",
             notes="",
-            status_message="Fork sunucusuna ulaşılamadı. İnternet bağlantınızı kontrol edin.",
+            status_message="Güncelleme sunucusuna ulaşılamadı. İnternet bağlantınızı kontrol edin.",
             source_type="zip",
         )
 
@@ -641,9 +641,9 @@ def check_fork_branch_updates(
     has_update = bool(remote_sha and remote_sha != local_sha)
 
     if has_update:
-        msg = f"Fork üzerinde yeni güncelleme mevcut ({short_local} -> {short_remote})."
+        msg = "Güncelleme var"
     else:
-        msg = f"Fork ile güncelsiniz ({target_branch} @ {short_local})."
+        msg = "Programınız Güncel"
 
     return UpdateCheckResult(
         has_update=has_update,
@@ -753,7 +753,7 @@ def apply_zip_source_update(
         return UpdateApplyResult(
             success=False,
             needs_restart=False,
-            message=f"Fork güncellemesi uygulanamadı: {exc}",
+            message=f"Güncelleme uygulanamadı: {exc}",
         )
     finally:
         if tmp_zip.exists():
@@ -765,7 +765,7 @@ def apply_zip_source_update(
     return UpdateApplyResult(
         success=True,
         needs_restart=True,
-        message="Program fork üzerinden güncellendi. Değişikliklerin geçerli olması için uygulamayı yeniden başlatın.",
+        message="Güncelleme tamamlandı. Değişikliklerin geçerli olması için uygulamayı yeniden başlatın.",
         updated_path=str(root),
     )
 

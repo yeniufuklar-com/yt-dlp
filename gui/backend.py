@@ -27,6 +27,7 @@ def _ensure_yt_dlp_importable() -> None:
 _ensure_yt_dlp_importable()
 
 from yt_dlp import YoutubeDL  # noqa: E402
+from yt_dlp.postprocessor.metadataparser import MetadataParserPP  # noqa: E402
 from yt_dlp.utils import DownloadCancelled, download_range_func  # noqa: E402
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -399,10 +400,10 @@ def build_ydl_options(
         outtmpl = str(
             Path(req.output_dir)
             / "%(playlist_title,title).80s"
-            / "%(playlist_index&{:02d} - |)s%(title).80s [%(id)s].%(ext)s"
+            / "%(playlist_index&{:02d} - |)s%(title).80s.%(ext)s"
         )
     else:
-        outtmpl = str(Path(req.output_dir) / "%(title).80s" / "%(title).80s [%(id)s].%(ext)s")
+        outtmpl = str(Path(req.output_dir) / "%(title).80s" / "%(title).80s.%(ext)s")
 
     opts: dict[str, Any] = {
         "outtmpl": outtmpl,
@@ -505,6 +506,15 @@ def build_ydl_options(
                 "key": "EmbedThumbnail",
                 "already_have_thumbnail": False,
             })
+
+    postprocessors.append({
+        "key": "MetadataParser",
+        "when": "pre_process",
+        "actions": [
+            (MetadataParserPP.Actions.REPLACE, "title", r"[\[\]]", ""),
+            (MetadataParserPP.Actions.REPLACE, "playlist_title", r"[\[\]]", ""),
+        ],
+    })
 
     if postprocessors:
         opts["postprocessors"] = postprocessors

@@ -222,7 +222,10 @@ class BackendTests(unittest.TestCase):
         )
         opts_orig = build_ydl_options(req_orig)
         self.assertNotIn("merge_output_format", opts_orig)
-        self.assertNotIn("postprocessors", opts_orig)
+        self.assertNotIn(
+            "FFmpegVideoRemuxer",
+            [pp["key"] for pp in opts_orig.get("postprocessors", [])],
+        )
 
         for afmt in ("wav", "flac"):
             req_a = DownloadRequest(
@@ -390,10 +393,36 @@ class BackendTests(unittest.TestCase):
         )
         opts = build_ydl_options(req)
         normalized = opts["outtmpl"].replace("\\", "/")
-        self.assertTrue(normalized.endswith("%(title).80s/%(title).80s [%(id)s].%(ext)s"))
+        self.assertTrue(normalized.endswith("%(title).80s/%(title).80s.%(ext)s"))
+        self.assertNotIn("[%(id)s]", opts["outtmpl"])
         self.assertTrue(opts["windowsfilenames"])
         self.assertTrue(opts["continuedl"])
         self.assertEqual(opts["download_archive"], "/tmp/dl/.ytdlp_archives/abc123.txt")
+
+    def test_filename_strips_square_brackets_for_video_editors(self) -> None:
+        from yt_dlp import YoutubeDL
+
+        for is_pl in (False, True):
+            req = DownloadRequest(
+                url="https://example.com/v",
+                output_dir="/tmp/dl",
+                download_playlist=is_pl,
+            )
+            opts = build_ydl_options(req)
+            ydl = YoutubeDL(opts)
+            info = {
+                "title": "Ferhat [HD] Video [2026]",
+                "playlist_title": "[Liste] 1",
+                "playlist_index": 2,
+                "id": "aDDnqkuDdrI",
+                "ext": "mp4",
+            }
+            for pp in ydl._pps["pre_process"]:
+                _, info = pp.run(info)
+            rendered = ydl.prepare_filename(info)
+            self.assertNotIn("[", rendered)
+            self.assertNotIn("]", rendered)
+            self.assertIn("Ferhat HD Video 2026", rendered)
 
     def test_format_and_parse_playlist_range(self) -> None:
         self.assertEqual(format_playlist_range([]), "")

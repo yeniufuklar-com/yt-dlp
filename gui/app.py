@@ -3800,34 +3800,53 @@ class YtDlpGuiApp:
                 prev_total = int(self._active_download_meta.get("total_items") or 0)
                 if prev_total <= 0 or pl_count > prev_total:
                     self._active_download_meta["total_items"] = pl_count
-        pl_prefix = f"{pl_index} / {pl_count} · " if pl_index and pl_count else (f"#{pl_index} · " if pl_index else "")
+        pl_prefix = (
+            f"Liste {pl_index}/{pl_count} · "
+            if pl_index and pl_count
+            else (f"Liste #{pl_index} · " if pl_index else "")
+        )
 
         phase = data.get("phase")
-        if phase == "downloading":
+        percent = max(0.0, min(99.5, float(data.get("percent") or 0.0)))
+        stage_label = str(data.get("stage_label") or "")
+
+        if phase == "subtitles":
             self._set_download_button_state("downloading")
-            has_total = bool(data.get("has_total"))
+            self._set_progress_mode(False)
+            self.var_progress.set(percent)
+            self._set_status(f"{pl_prefix}{stage_label or 'Altyazı indiriliyor...'}")
+            self.var_metrics.set(f"%{percent:.1f}")
+        elif phase == "downloading":
+            self._set_download_button_state("downloading")
+            has_total = bool(data.get("has_total", True))
             self._set_progress_mode(not has_total)
-            percent = float(data.get("percent") or 0.0)
             if has_total:
                 self.var_progress.set(percent)
-            speed_str = data.get("speed_str") or "-"
-            eta_str = data.get("eta_str") or "-"
-            self._set_status(f"{pl_prefix}İndiriliyor...")
-            self.var_metrics.set(f"%{percent:.1f} · {speed_str} · Kalan: {eta_str}")
-        elif phase == "downloaded":
-            self._set_download_button_state("merging")
-            self._set_progress_mode(False)
-            self.var_progress.set(100.0)
-            self._set_status(f"{pl_prefix}İndirme tamamlandı, son işlemler yapılıyor...")
-            self.var_metrics.set("%100")
+            dl_str = str(data.get("downloaded_str") or "")
+            tot_str = str(data.get("total_str") or "")
+            speed_str = str(data.get("speed_str") or "")
+            eta_str = str(data.get("eta_str") or "")
+            metric_parts = [f"%{percent:.1f}"]
+            if dl_str and tot_str:
+                metric_parts.append(f"{dl_str} / {tot_str}")
+            elif dl_str:
+                metric_parts.append(dl_str)
+            if speed_str and speed_str != "-":
+                metric_parts.append(speed_str)
+            if eta_str and eta_str != "-":
+                metric_parts.append(f"Kalan: {eta_str}")
+            self._set_status(f"{pl_prefix}{stage_label or 'İndiriliyor...'}")
+            self.var_metrics.set(" · ".join(metric_parts))
         elif phase == "postprocessing":
             self._set_download_button_state("merging")
-            self._set_progress_mode(True)
-            self._set_status(f"{pl_prefix}FFmpeg ile işleniyor / birleştiriliyor...")
-            self.var_metrics.set("")
+            self._set_progress_mode(False)
+            self.var_progress.set(percent)
+            self._set_status(f"{pl_prefix}{stage_label or 'FFmpeg ile işleniyor / birleştiriliyor...'}")
+            self.var_metrics.set(f"%{percent:.1f} · FFmpeg")
         elif phase == "postprocessed":
             self._set_progress_mode(False)
-            self.var_progress.set(100.0)
+            self.var_progress.set(percent)
+            self.var_metrics.set(f"%{percent:.1f}")
 
     def _save_state_before_exit(self) -> None:
         self._sync_config_from_ui()

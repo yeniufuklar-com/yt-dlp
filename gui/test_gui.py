@@ -23,6 +23,7 @@ if str(REPO_ROOT) not in sys.path:
 from gui import APP_VERSION  # noqa: E402
 from gui.backend import (  # noqa: E402
     DownloadRequest,
+    _DownloadProgressTracker,
     _GuiYoutubeDL,
     build_quality_label,
     build_ydl_options,
@@ -906,6 +907,101 @@ class BackendTests(unittest.TestCase):
             existing_mkv = sanitized_dir / "ANTHROPY ｜ AI Short Film.mkv"
             existing_mkv.write_bytes(b"fake")
             self.assertEqual(find_existing_single_video_files(tmp, title), [existing_mkv])
+
+    def test_unified_progress_tracker_single_multi_stream_and_playlist(self) -> None:
+        # 1) Tekil video: 3 altyazı + 1 video + 3 ses kanalı + ön-işlemeciler + FFmpeg son işlemleri
+        tracker = _DownloadProgressTracker(is_playlist=False)
+        info_single = {
+            "title": "Uzun Film",
+            "duration": 600,
+            "requested_subtitles": {"tr": {}, "en": {}, "de": {}},
+            "requested_formats": [
+                {"format_id": "401", "vcodec": "av01", "acodec": "none", "filesize": 100_000_000},
+                {"format_id": "251-0", "vcodec": "none", "acodec": "opus", "language": "tr", "filesize": 6_000_000},
+                {"format_id": "251-1", "vcodec": "none", "acodec": "opus", "language": "en-US", "filesize": 6_000_000},
+                {"format_id": "251-2", "vcodec": "none", "acodec": "opus", "language": "de-DE", "filesize": 6_000_000},
+            ],
+        }
+        tracker.begin_video(info_single)
+        emitted: list[dict[str, object]] = []
+
+        # İndirme öncesi MetadataParser/SubtitlesConvertor yoksayılmalı
+        self.assertIsNone(tracker.handle_postprocessor({"status": "started", "postprocessor": "MetadataParser"}))
+        self.assertIsNone(tracker.handle_postprocessor({"status": "started", "postprocessor": "SubtitlesConvertor"}))
+
+        # 3 altyazı indirmesi: phase="subtitles", percent <= 3.0
+        for lang in ("tr", "en", "de"):
+            tracker.begin_dl({"language": lang}, subtitle=True)
+            ev1 = tracker.handle_progress({"status": "downloading", "downloaded_bytes": 2500, "total_bytes": 5000})
+            ev2 = tracker.handle_progress({"status": "finished", "downloaded_bytes": 5000, "total_bytes": 5000})
+            assert ev1 and ev2
+            emitted.extend([ev1, ev2])
+            self.assertEqual(ev1["phase"], "subtitles")
+            self.assertEqual(ev2["phase"], "subtitles")
+            self.assertLessEqual(float(ev2["percent"]), 3.01)
+
+        # 4 akış parçası: her biri 50% ve 100% — sıfırlama veya 100% zıplaması yok
+        for fmt in info_single["requested_formats"]:
+            tracker.begin_dl(fmt, subtitle=False)
+            sz = fmt["filesize"]
+            ev_mid = tracker.handle_progress({
+                "status": "downloading",
+                "downloaded_bytes": sz // 2,
+                "total_bytes": sz,
+                "speed": 5_000_000,
+                "eta": 10,
+            })
+            ev_end = tracker.handle_progress({
+                "status": "finished",
+                "downloaded_bytes": sz,
+                "total_bytes": sz,
+            })
+            assert ev_mid and ev_end
+            emitted.extend([ev_mid, ev_end])
+            self.assertEqual(ev_mid["phase"], "downloading")
+            self.assertEqual(ev_end["phase"], "downloading")
+
+        self.assertIn("Parça 1/4", str(emitted[6]["stage_label"]))
+        self.assertIn("Parça 2/4", str(emitted[8]["stage_label"]))
+        self.assertIn("Türkçe", str(emitted[8]["stage_label"]))
+        self.assertAlmostEqual(float(emitted[-1]["percent"]), 95.0, places=2)
+
+        # Post-download FFmpeg adımları 95% -> 99.5% arasında ilerler
+        for pp in ("Merger", "EmbedSubtitle", "Metadata"):
+            p_start = tracker.handle_postprocessor({"status": "started", "postprocessor": pp})
+            p_end = tracker.handle_postprocessor({"status": "finished", "postprocessor": pp, "info_dict": {"filepath": "/tmp/x.mkv"}})
+            assert p_start and p_end
+            emitted.extend([p_start, p_end])
+            self.assertEqual(p_start["phase"], "postprocessing")
+            self.assertEqual(p_end["phase"], "postprocessed")
+
+        # Tüm süreç boyunca kesin monotoniclik ve <= 99.5% garantisi
+        pcts = [float(e["percent"]) for e in emitted]
+        self.assertEqual(pcts, sorted(pcts))
+        self.assertGreater(pcts[0], 0.0)
+        self.assertLessEqual(max(pcts), 99.5)
+
+        # 2) Oynatma listesi: 4 video arasında yüzde asla geri gitmez
+        pl_tracker = _DownloadProgressTracker(is_playlist=True)
+        pl_pcts: list[float] = []
+        for idx in (1, 2):
+            pl_tracker.begin_video({
+                "title": f"V{idx}",
+                "playlist_index": idx,
+                "n_entries": 4,
+                "requested_formats": [
+                    {"vcodec": "avc1", "acodec": "none", "filesize": 10_000_000},
+                    {"vcodec": "none", "acodec": "mp4a", "language": "en", "filesize": 2_000_000},
+                ],
+            })
+            for s in range(2):
+                pl_tracker.begin_dl({}, subtitle=False)
+                ev = pl_tracker.handle_progress({"status": "finished", "downloaded_bytes": 1000, "total_bytes": 1000})
+                assert ev
+                pl_pcts.append(float(ev["percent"]))
+        self.assertEqual(pl_pcts, sorted(pl_pcts))
+        self.assertAlmostEqual(pl_pcts[1], 23.75, places=1)
+        self.assertAlmostEqual(pl_pcts[3], 48.75, places=1)
 
 
 class HistoryTests(unittest.TestCase):

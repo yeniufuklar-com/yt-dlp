@@ -1067,14 +1067,360 @@ def fetch_video_info(
     )
 
 
-class _GuiYoutubeDL(YoutubeDL):
-    """Altyazı indirme hatalarında (ör. HTTP 429) yeniden deneyen ve videoyu kesmeyen sarmalayıcı."""
+class _DownloadProgressTracker:
+    """Video, çoklu ses kanalı ve altyazı indirmelerini tek sürekli 0-100% barında birleştirir."""
 
-    def __init__(self, params: dict[str, Any] | None = None, auto_init: bool = True) -> None:
+    def __init__(self, is_playlist: bool = False) -> None:
+        self.is_playlist = bool(is_playlist)
+        self.pl_index: int | None = None
+        self.pl_count: int | None = None
+        self.title: str = ""
+        self.sub_total: int = 0
+        self.sub_index: int = 0
+        self.sub_budget: float = 0.0
+        self.streams: list[dict[str, Any]] = []
+        self.stream_index: int = 0
+        self.in_subtitle: bool = False
+        self.current_sub_lang: str = ""
+        self.pp_step_count: int = 0
+        self.max_overall_pct: float = 0.0
+
+    @staticmethod
+    def _detect_stream_kind(fmt: dict[str, Any]) -> str:
+        has_v = fmt.get("vcodec") not in (None, "none")
+        has_a = fmt.get("acodec") not in (None, "none")
+        if has_v and not has_a:
+            return "video"
+        if has_a and not has_v:
+            return "audio"
+        return "media"
+
+    def begin_video(self, info_dict: dict[str, Any]) -> None:
+        """Yeni bir video işlenmeye başlandığında parça ağırlıklarını ve altyazı bütçesini hazırlar."""
+        self.sub_index = 0
+        self.stream_index = 0
+        self.in_subtitle = False
+        self.current_sub_lang = ""
+        self.pp_step_count = 0
+
+        pl_idx = info_dict.get("playlist_index")
+        pl_cnt = info_dict.get("n_entries") or info_dict.get("playlist_count")
+        self.pl_index = int(pl_idx) if isinstance(pl_idx, int) and pl_idx > 0 else None
+        self.pl_count = int(pl_cnt) if isinstance(pl_cnt, int) and pl_cnt > 0 else None
+        self.title = str(info_dict.get("playlist_title") or info_dict.get("title") or self.title or "")
+
+        req_subs = info_dict.get("requested_subtitles")
+        self.sub_total = len(req_subs) if isinstance(req_subs, dict) else 0
+        self.sub_budget = 3.0 if self.sub_total > 0 else 0.0
+
+        duration = info_dict.get("duration")
+        raw_fmts = info_dict.get("requested_formats") or [info_dict]
+        entries: list[dict[str, Any]] = []
+        for fmt in raw_fmts:
+            if not isinstance(fmt, dict):
+                continue
+            est = _estimate_format_bytes(fmt, duration) or 0
+            entries.append({
+                "kind": self._detect_stream_kind(fmt),
+                "lang": str(fmt.get("language") or "").strip(),
+                "est_bytes": int(est),
+                "actual_bytes": 0,
+                "downloaded": 0,
+                "weight": 0.0,
+            })
+
+        if not entries:
+            entries.append({
+                "kind": "media",
+                "lang": "",
+                "est_bytes": 0,
+                "actual_bytes": 0,
+                "downloaded": 0,
+                "weight": 1.0,
+            })
+
+        self._recompute_weights(entries)
+        self.streams = entries
+
+    @staticmethod
+    def _recompute_weights(entries: list[dict[str, Any]]) -> None:
+        n = len(entries)
+        if n <= 0:
+            return
+        if all(e["est_bytes"] > 0 for e in entries):
+            total_est = sum(e["est_bytes"] for e in entries)
+            floor_w = min(0.03, 0.3 / n)
+            raw_weights = [max(floor_w, e["est_bytes"] / total_est) for e in entries]
+            sum_w = sum(raw_weights) or 1.0
+            for e, rw in zip(entries, raw_weights):
+                e["weight"] = rw / sum_w
+        else:
+            equal_w = 1.0 / n
+            for e in entries:
+                e["weight"] = equal_w
+
+    def begin_dl(self, info: dict[str, Any], subtitle: bool = False) -> None:
+        """yt-dlp yeni bir dosya (altyazı veya akış parçası) indirmeye başlarken çağrılır."""
+        self.in_subtitle = bool(subtitle)
+        if subtitle:
+            self.sub_index += 1
+            if self.sub_index > self.sub_total:
+                self.sub_total = self.sub_index
+            self.current_sub_lang = str(info.get("language") or "").strip()
+            return
+
+        if not self.streams:
+            self.streams = [{
+                "kind": self._detect_stream_kind(info),
+                "lang": str(info.get("language") or "").strip(),
+                "est_bytes": 0,
+                "actual_bytes": 0,
+                "downloaded": 0,
+                "weight": 1.0,
+            }]
+        if self.stream_index < len(self.streams):
+            self.stream_index += 1
+        else:
+            self.streams.append({
+                "kind": self._detect_stream_kind(info),
+                "lang": str(info.get("language") or "").strip(),
+                "est_bytes": 0,
+                "actual_bytes": 0,
+                "downloaded": 0,
+                "weight": 0.0,
+            })
+            self._recompute_weights(self.streams)
+            self.stream_index = len(self.streams)
+
+        cur = self.streams[self.stream_index - 1]
+        if not cur["lang"] and info.get("language"):
+            cur["lang"] = str(info.get("language") or "").strip()
+
+    def _video_to_overall_pct(self, video_pct: float) -> float:
+        clamped = max(0.0, min(100.0, float(video_pct)))
+        if self.pl_index and self.pl_count and self.pl_count > 0:
+            raw = ((self.pl_index - 1) + (clamped / 100.0)) / self.pl_count * 100.0
+        else:
+            raw = clamped
+        capped = min(99.5, raw)
+        if capped > self.max_overall_pct:
+            self.max_overall_pct = capped
+        return self.max_overall_pct
+
+    @staticmethod
+    def _format_lang_short(lang: str) -> str:
+        clean = (lang or "").strip()
+        if not clean:
+            return ""
+        base = clean.lower().split("-", 1)[0]
+        return LANGUAGE_DISPLAY_NAMES.get(clean.lower()) or LANGUAGE_DISPLAY_NAMES.get(base) or clean
+
+    def _format_stream_stage_label(self) -> str:
+        total = max(1, len(self.streams))
+        idx = min(max(1, self.stream_index), total)
+        cur = self.streams[idx - 1] if self.streams else {"kind": "media", "lang": ""}
+        kind = cur.get("kind", "media")
+        lang_disp = self._format_lang_short(str(cur.get("lang") or ""))
+
+        if total <= 1:
+            return "Ses indiriliyor..." if kind == "audio" else "Video indiriliyor..."
+        part_txt = f"(Parça {idx}/{total})"
+        if kind == "video":
+            return f"Video indiriliyor {part_txt}..."
+        if kind == "audio":
+            if lang_disp:
+                return f"Ses indiriliyor · {lang_disp} {part_txt}..."
+            return f"Ses indiriliyor {part_txt}..."
+        return f"Medya indiriliyor {part_txt}..."
+
+    def handle_progress(self, data: dict[str, Any]) -> dict[str, Any] | None:
+        """yt-dlp progress_hook sözlüğünü tekdüze ilerleme olayına dönüştürür."""
+        status = data.get("status")
+        if status not in ("downloading", "finished"):
+            return None
+
+        info_dict = data.get("info_dict") or {}
+        pl_index = info_dict.get("playlist_index") or self.pl_index
+        pl_count = info_dict.get("n_entries") or info_dict.get("playlist_count") or self.pl_count
+        title = str(info_dict.get("playlist_title") or info_dict.get("title") or self.title or "")
+
+        if self.in_subtitle:
+            downloaded = float(data.get("downloaded_bytes") or 0)
+            total = float(data.get("total_bytes") or data.get("total_bytes_estimate") or 0)
+            sub_frac = 1.0 if status == "finished" else (min(1.0, downloaded / total) if total > 0 else 0.5)
+            sub_total = max(1, self.sub_total, self.sub_index)
+            sub_idx = max(1, self.sub_index)
+            budget = self.sub_budget if self.sub_budget > 0 else 2.0
+            video_pct = budget * ((sub_idx - 1 + sub_frac) / sub_total)
+            overall_pct = self._video_to_overall_pct(video_pct)
+            lang_hint = f" · {self.current_sub_lang}" if self.current_sub_lang else ""
+            return {
+                "phase": "subtitles",
+                "percent": overall_pct,
+                "has_total": True,
+                "stage_label": f"Altyazı indiriliyor ({sub_idx}/{sub_total}{lang_hint})...",
+                "speed_str": "",
+                "eta_str": "",
+                "downloaded_str": "",
+                "total_str": "",
+                "filename": Path(str(data.get("filename") or "")).name if data.get("filename") else "",
+                "title": title,
+                "playlist_index": pl_index,
+                "playlist_count": pl_count,
+            }
+
+        if not self.streams:
+            self.begin_dl(info_dict, subtitle=False)
+
+        total_streams = max(1, len(self.streams))
+        cur_idx = min(max(1, self.stream_index), total_streams) - 1
+        st = self.streams[cur_idx]
+
+        downloaded = int(data.get("downloaded_bytes") or 0)
+        total = int(data.get("total_bytes") or data.get("total_bytes_estimate") or 0)
+        if total > 0 or downloaded > 0:
+            st["actual_bytes"] = max(st["actual_bytes"], total, downloaded)
+        if status == "finished":
+            st["downloaded"] = max(st["downloaded"], st["actual_bytes"], st["est_bytes"], downloaded)
+            stream_frac = 1.0
+        else:
+            st["downloaded"] = max(0, downloaded)
+            if total > 0:
+                stream_frac = min(1.0, max(0.0, downloaded / total))
+            else:
+                frag_idx = data.get("fragment_index")
+                frag_cnt = data.get("fragment_count")
+                if isinstance(frag_idx, (int, float)) and isinstance(frag_cnt, (int, float)) and frag_cnt > 0:
+                    stream_frac = min(1.0, max(0.0, frag_idx / frag_cnt))
+                else:
+                    stream_frac = 0.0
+
+        completed_weight = sum(s["weight"] for s in self.streams[:cur_idx])
+        media_budget = max(50.0, 95.0 - self.sub_budget)
+        video_pct = self.sub_budget + media_budget * (completed_weight + st["weight"] * stream_frac)
+        overall_pct = self._video_to_overall_pct(video_pct)
+
+        comb_dl = sum(s["downloaded"] for s in self.streams[:cur_idx + 1])
+        comb_total = sum((s["actual_bytes"] or s["est_bytes"]) for s in self.streams)
+        if comb_total > 0:
+            comb_dl = min(comb_dl, comb_total)
+
+        if status == "finished":
+            speed_str = ""
+            eta_str = ""
+        else:
+            speed = data.get("speed")
+            speed_str = (
+                f"{format_bytes(speed)}/sn"
+                if speed
+                else strip_ansi(str(data.get("_speed_str") or "-")).strip()
+            )
+            eta = data.get("eta")
+            eta_str = (
+                format_duration(eta)
+                if eta is not None
+                else strip_ansi(str(data.get("_eta_str") or "-")).strip()
+            )
+
+        return {
+            "phase": "downloading",
+            "percent": overall_pct,
+            "has_total": True,
+            "stage_label": self._format_stream_stage_label(),
+            "speed_str": speed_str,
+            "eta_str": eta_str,
+            "downloaded_str": format_bytes(comb_dl) if comb_dl > 0 else "",
+            "total_str": format_bytes(comb_total) if comb_total > 0 else "",
+            "stream_index": cur_idx + 1,
+            "stream_count": total_streams,
+            "filename": Path(str(data.get("filename") or "")).name if data.get("filename") else "",
+            "title": title,
+            "playlist_index": pl_index,
+            "playlist_count": pl_count,
+        }
+
+    def handle_postprocessor(self, data: dict[str, Any]) -> dict[str, Any] | None:
+        """yt-dlp postprocessor_hook olayını 95%-99.5% diliminde adım etiketine çevirir."""
+        status = data.get("status")
+        if status not in ("started", "finished"):
+            return None
+
+        raw_pp = str(data.get("postprocessor") or "")
+        pp_norm = raw_pp[6:] if raw_pp.lower().startswith("ffmpeg") else raw_pp
+
+        # İndirme öncesi ön işlemeciler (MetadataParser, SponsorBlock ön sorgu, before_dl SubtitlesConvertor)
+        if self.stream_index == 0 and pp_norm in ("MetadataParser", "SponsorBlock", "SubtitlesConvertor"):
+            return None
+        if pp_norm in ("MetadataParser", "SponsorBlock", "MoveFilesAfterDownload"):
+            return None
+
+        stage_map = {
+            "Merger": "FFmpeg ile birleştiriliyor...",
+            "VideoRemuxer": "FFmpeg ile kapsayıcı düzenleniyor...",
+            "ExtractAudio": "Ses formatına dönüştürülüyor (FFmpeg)...",
+            "EmbedSubtitle": "Altyazılar videoya gömülüyor...",
+            "SubtitlesConvertor": "Altyazılar .srt formatına dönüştürülüyor...",
+            "Metadata": "Metadata ve bölümler ekleniyor...",
+            "EmbedThumbnail": "Kapak resmi videoya gömülüyor...",
+            "ModifyChapters": "SponsorBlock bölümleri kesiliyor...",
+        }
+        stage_label = stage_map.get(pp_norm, "FFmpeg ile son işlemler yapılıyor...")
+
+        info_dict = data.get("info_dict") or {}
+        pl_index = info_dict.get("playlist_index") or self.pl_index
+        pl_count = info_dict.get("n_entries") or info_dict.get("playlist_count") or self.pl_count
+        title = str(info_dict.get("playlist_title") or info_dict.get("title") or self.title or "")
+
+        if status == "started":
+            self.pp_step_count += 1
+            video_pct = min(99.2, 95.0 + self.pp_step_count * 1.0)
+            overall_pct = self._video_to_overall_pct(video_pct)
+            return {
+                "phase": "postprocessing",
+                "percent": overall_pct,
+                "stage_label": stage_label,
+                "postprocessor": raw_pp,
+                "title": title,
+                "playlist_index": pl_index,
+                "playlist_count": pl_count,
+            }
+
+        video_pct = min(99.5, 95.5 + self.pp_step_count * 1.0)
+        overall_pct = self._video_to_overall_pct(video_pct)
+        return {
+            "phase": "postprocessed",
+            "percent": overall_pct,
+            "filepath": str(info_dict.get("filepath") or ""),
+            "title": title,
+            "playlist_index": pl_index,
+            "playlist_count": pl_count,
+        }
+
+
+class _GuiYoutubeDL(YoutubeDL):
+    """Altyazı indirme hatalarında (ör. HTTP 429) yeniden deneyen, videoyu kesmeyen ve tekdüze ilerleme sağlayan sarmalayıcı."""
+
+    def __init__(
+        self,
+        params: dict[str, Any] | None = None,
+        auto_init: bool = True,
+        progress_tracker: _DownloadProgressTracker | None = None,
+    ) -> None:
         super().__init__(params=params, auto_init=auto_init)
         self.downloaded_subtitles: dict[str, str] = {}
         self.missing_subtitles: list[str] = []
         self.last_info_dict: dict[str, Any] | None = None
+        self._progress_tracker = progress_tracker
+
+    def process_info(self, info_dict: dict[str, Any]) -> Any:
+        if self._progress_tracker is not None and isinstance(info_dict, dict):
+            self._progress_tracker.begin_video(info_dict)
+        return super().process_info(info_dict)
+
+    def dl(self, name: str, info: dict[str, Any], subtitle: bool = False, test: bool = False) -> Any:
+        if not test and self._progress_tracker is not None and isinstance(info, dict):
+            self._progress_tracker.begin_dl(info, subtitle=subtitle)
+        return super().dl(name, info, subtitle=subtitle, test=test)
 
     def _write_subtitles(self, info_dict: dict[str, Any], filename: str) -> Any:
         prev_ignore = self.params.get("ignoreerrors")
@@ -1146,83 +1492,34 @@ def download_media(
 ) -> str:
     """Medyayı indirir ve ilerleme güncellemelerini progress_cb ile bildirir."""
     last_filepath = ""
+    tracker = _DownloadProgressTracker(is_playlist=req.download_playlist)
 
     def _progress_hook(data: dict[str, Any]) -> None:
         nonlocal last_filepath
         if cancel_event.is_set():
             raise UserCancelledError("İptal edildi")
 
-        status = data.get("status")
         filename = data.get("filename") or ""
-        if filename:
+        if filename and not tracker.in_subtitle:
             last_filepath = filename
 
-        info_dict = data.get("info_dict") or {}
-        pl_index = info_dict.get("playlist_index")
-        pl_count = info_dict.get("n_entries") or info_dict.get("playlist_count")
-        pl_title = info_dict.get("playlist_title") or info_dict.get("title") or ""
-
-        if status == "downloading":
-            downloaded = data.get("downloaded_bytes") or 0
-            total = data.get("total_bytes") or data.get("total_bytes_estimate")
-            percent = 0.0
-            if total and total > 0:
-                percent = max(0.0, min(100.0, (downloaded / total) * 100.0))
-
-            speed = data.get("speed")
-            speed_str = f"{format_bytes(speed)}/sn" if speed else strip_ansi(str(data.get("_speed_str") or "-")).strip()
-
-            eta = data.get("eta")
-            eta_str = format_duration(eta) if eta is not None else strip_ansi(str(data.get("_eta_str") or "-")).strip()
-
-            progress_cb({
-                "phase": "downloading",
-                "percent": percent,
-                "has_total": bool(total and total > 0),
-                "speed_str": speed_str,
-                "eta_str": eta_str,
-                "downloaded_str": format_bytes(downloaded),
-                "total_str": format_bytes(total) if total else "?",
-                "filename": Path(filename).name if filename else "",
-                "title": str(pl_title),
-                "playlist_index": pl_index,
-                "playlist_count": pl_count,
-            })
-        elif status == "finished":
-            progress_cb({
-                "phase": "downloaded",
-                "percent": 100.0,
-                "has_total": True,
-                "speed_str": "",
-                "eta_str": "0:00",
-                "filename": Path(filename).name if filename else "",
-                "title": str(pl_title),
-                "playlist_index": pl_index,
-                "playlist_count": pl_count,
-            })
+        event = tracker.handle_progress(data)
+        if event is not None:
+            progress_cb(event)
 
     def _postprocessor_hook(data: dict[str, Any]) -> None:
         nonlocal last_filepath
         if cancel_event.is_set():
             raise UserCancelledError("İptal edildi")
 
-        status = data.get("status")
         info_dict = data.get("info_dict") or {}
         filepath = info_dict.get("filepath") or ""
         if filepath:
             last_filepath = filepath
 
-        if status == "started":
-            progress_cb({
-                "phase": "postprocessing",
-                "postprocessor": data.get("postprocessor", ""),
-            })
-        elif status == "finished":
-            progress_cb({
-                "phase": "postprocessed",
-                "filepath": last_filepath,
-                "title": str(info_dict.get("playlist_title") or info_dict.get("title") or ""),
-            })
+        event = tracker.handle_postprocessor(data)
+        if event is not None:
+            progress_cb(event)
 
     opts = build_ydl_options(
         req,
@@ -1234,7 +1531,7 @@ def download_media(
     if req.download_archive and req.download_archive.strip():
         Path(req.download_archive.strip()).parent.mkdir(parents=True, exist_ok=True)
 
-    with _GuiYoutubeDL(opts) as ydl:
+    with _GuiYoutubeDL(opts, progress_tracker=tracker) as ydl:
         ydl.download([req.url])
 
         if subtitle_report is not None and req.download_subs and not req.download_playlist:

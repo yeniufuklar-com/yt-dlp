@@ -48,6 +48,17 @@ from gui.history import (  # noqa: E402
     upsert_history_entry,
 )
 from gui.package_zip import create_zip_package  # noqa: E402
+from gui.subtitle_translate import (  # noqa: E402
+    count_subtitle_streams,
+    embed_additional_subtitles_ffmpeg,
+    format_srt,
+    normalize_google_translate_lang,
+    parse_srt,
+    pick_best_source_srt,
+    pick_fallback_orig_lang,
+    translate_srt_file,
+    translate_texts_google,
+)
 from gui.update import parse_args as parse_update_args  # noqa: E402
 from gui.versioning import bump_minor_version, bump_patch_version, read_version  # noqa: E402
 from gui.win_shortcut import (  # noqa: E402
@@ -67,6 +78,7 @@ from gui.updater import (  # noqa: E402
     check_fork_branch_updates,
     check_git_updates,
     download_release_binary,
+    ensure_curl_cffi_installed,
     load_build_meta,
     parse_version_tuple,
     save_build_meta,
@@ -1432,6 +1444,146 @@ class UpdaterTests(unittest.TestCase):
         self.assertIn("Masaüstü", linux_script)
         self.assertIn("Name=MCD YouTube İndirici", linux_script)
         self.assertIn("yt-dlp-gui.desktop", linux_script)
+
+    def test_subtitle_srt_parse_format_and_google_translate_with_split_fallback(self) -> None:
+        raw_srt = (
+            "\ufeff1\r\n"
+            "00:00:01,000 --> 00:00:03,000\r\n"
+            "Hello world\r\n\r\n"
+            "2\r\n"
+            "00:00:04,000 --> 00:00:06,000\r\n"
+            "Second line\r\n"
+        )
+        cues = parse_srt(raw_srt)
+        self.assertEqual(len(cues), 2)
+        self.assertEqual(cues[0], ("1", "00:00:01,000 --> 00:00:03,000", "Hello world"))
+        self.assertEqual(cues[1][2], "Second line")
+        self.assertEqual(normalize_google_translate_lang("tr"), "tr")
+        self.assertEqual(normalize_google_translate_lang("en-orig"), "en")
+        self.assertEqual(normalize_google_translate_lang("zh-Hans"), "zh-CN")
+
+        request_log: list[str] = []
+
+        class _FakeResp:
+            def __init__(self, payload: object) -> None:
+                self._raw = json.dumps(payload).encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self) -> bytes:
+                return self._raw
+
+        def _fake_opener(req, timeout=20):
+            import urllib.parse
+
+            body = urllib.parse.parse_qs(req.data.decode("utf-8"))
+            q_text = body["q"][0]
+            request_log.append(q_text)
+            if "[[[SUB_SEP]]]" in q_text:
+                return _FakeResp([[["BOZUK AYIRAC"]]])
+            if "Hello world" in q_text:
+                return _FakeResp([[["Merhaba dünya"]]])
+            return _FakeResp([[["İkinci satır"]]])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src_p = Path(tmp) / "video.en-orig.srt"
+            dst_p = Path(tmp) / "video.tr.srt"
+            src_p.write_text(format_srt(cues), encoding="utf-8")
+            out_p = translate_srt_file(src_p, dst_p, target_lang="tr", opener=_fake_opener)
+            self.assertEqual(out_p, dst_p)
+            tr_cues = parse_srt(dst_p.read_text(encoding="utf-8"))
+            self.assertEqual(
+                tr_cues,
+                [
+                    ("1", "00:00:01,000 --> 00:00:03,000", "Merhaba dünya"),
+                    ("2", "00:00:04,000 --> 00:00:06,000", "İkinci satır"),
+                ],
+            )
+        self.assertGreaterEqual(len(request_log), 3)
+        self.assertEqual(translate_texts_google(["", "  "], target_lang="tr", opener=_fake_opener), ["", "  "])
+
+    def test_subtitle_source_selection_and_ffmpeg_append_embed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            de_srt = tdir / "film.de-orig.srt"
+            en_srt = tdir / "film.en-orig.srt"
+            de_srt.write_text("1\n00:00:00,000 --> 00:00:01,000\nHallo\n", encoding="utf-8")
+            en_srt.write_text("1\n00:00:00,000 --> 00:00:01,000\nHello\n", encoding="utf-8")
+            chosen = pick_best_source_srt({"de-orig": str(de_srt), "en-orig": str(en_srt)}, tdir)
+            self.assertEqual(chosen, en_srt)
+            self.assertEqual(
+                pick_fallback_orig_lang(
+                    subtitles={"de": [{}], "live_chat": [{}]},
+                    automatic_captions={"en-orig": [{}], "tr": [{}]},
+                    excluded={"de"},
+                ),
+                "en-orig",
+            )
+
+            ffmpeg_bin = shutil.which("ffmpeg")
+            if ffmpeg_bin:
+                tr_srt = tdir / "film.tr.srt"
+                tr_srt.write_text("1\n00:00:00,000 --> 00:00:01,000\nMerhaba\n", encoding="utf-8")
+                for ext, init_codec in ((".mkv", "srt"), (".mp4", "mov_text")):
+                    vid = tdir / f"film{ext}"
+                    subprocess.run(
+                        [
+                            ffmpeg_bin,
+                            "-y",
+                            "-hide_banner",
+                            "-loglevel",
+                            "error",
+                            "-f",
+                            "lavfi",
+                            "-i",
+                            "color=c=black:s=160x120:d=1",
+                            "-i",
+                            str(en_srt),
+                            "-map",
+                            "0:v:0",
+                            "-map",
+                            "1:0",
+                            "-c:v",
+                            "libx264",
+                            "-t",
+                            "1",
+                            "-c:s",
+                            init_codec,
+                            str(vid),
+                        ],
+                        check=True,
+                    )
+                    self.assertEqual(count_subtitle_streams(vid, ffmpeg_bin), 1)
+                    ok = embed_additional_subtitles_ffmpeg(vid, [("tr", tr_srt)], ffmpeg_bin)
+                    self.assertTrue(ok)
+                    self.assertEqual(count_subtitle_streams(vid, ffmpeg_bin), 2)
+
+    def test_curl_cffi_installer_specs_and_auto_install(self) -> None:
+        win_script = (REPO_ROOT / "gui" / "installer" / "install_windows.bat").read_text(encoding="utf-8")
+        linux_script = (REPO_ROOT / "gui" / "installer" / "install_linux.sh").read_text(encoding="utf-8")
+        self.assertIn("curl-cffi", win_script)
+        self.assertIn("curl-cffi", linux_script)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_root = Path(tmp)
+            fake_exe = fake_root / ".venv" / "bin" / "python"
+            fake_exe.parent.mkdir(parents=True, exist_ok=True)
+            fake_exe.write_text("", encoding="utf-8")
+            with mock.patch("gui.updater.is_frozen_app", return_value=False):
+                with mock.patch("gui.updater.is_curl_cffi_available", return_value=False):
+                    with mock.patch.object(sys, "executable", str(fake_exe)):
+                        with mock.patch("gui.updater.subprocess.run") as mock_run:
+                            mock_run.return_value = subprocess.CompletedProcess([], 0, "", "")
+                            ok, state = ensure_curl_cffi_installed(repo_root=fake_root)
+            self.assertTrue(ok)
+            self.assertEqual(state, "installed")
+            called_cmd = mock_run.call_args[0][0]
+            self.assertIn("pip", called_cmd)
+            self.assertTrue(any("curl-cffi" in arg for arg in called_cmd))
 
 
 if __name__ == "__main__":

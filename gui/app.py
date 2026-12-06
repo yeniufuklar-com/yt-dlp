@@ -8,6 +8,7 @@ import os
 import queue
 import subprocess
 import sys
+import tempfile
 import threading
 import tkinter as tk
 import webbrowser
@@ -17,6 +18,7 @@ from typing import Any, Callable
 
 from gui import APP_NAME, APP_VERSION
 from gui.backend import (
+    LANGUAGE_DISPLAY_NAMES,
     AudioTrack,
     DownloadRequest,
     PlaylistItem,
@@ -50,6 +52,11 @@ from gui.history import (
     load_history,
     upsert_history_entry,
 )
+from gui.subtitle_translate import (
+    download_temp_source_srt,
+    embed_additional_subtitles_ffmpeg,
+    translate_srt_file,
+)
 from gui.updater import (
     UpdateApplyResult,
     UpdateCheckResult,
@@ -59,6 +66,7 @@ from gui.updater import (
     check_for_updates,
     check_fork_branch_updates,
     check_git_updates,
+    ensure_curl_cffi_installed,
     get_install_mode,
     is_frozen_app,
 )
@@ -416,6 +424,7 @@ class YtDlpGuiApp:
 
         self.root.after(80, self._poll_queue)
         self.root.after(1500, self._run_silent_update_check)
+        self.root.after(2500, self._start_background_curl_cffi_check)
 
     def _setup_window(self) -> None:
         self.root.title(APP_NAME)
@@ -2377,6 +2386,7 @@ class YtDlpGuiApp:
             "fetching": ("Primary.TButton", "Bilgi Alınıyor...", "disabled"),
             "downloading": ("Primary.TButton", "İndiriliyor...", "disabled"),
             "merging": ("Primary.TButton", "Birleştiriliyor (FFmpeg)...", "disabled"),
+            "translating": ("Primary.TButton", "Altyazı Çevriliyor...", "disabled"),
             "updating": ("Primary.TButton", "Güncelleniyor...", "disabled"),
             "done": ("SuccessDone.TButton", "✓ Tamamlandı", "disabled"),
         }
@@ -2565,6 +2575,7 @@ class YtDlpGuiApp:
             busy_btn_state = {
                 "fetch": "fetching",
                 "download": "downloading",
+                "sub_translate": "translating",
                 "update": "updating",
             }.get(self._active_task_kind or "download", "downloading")
             self._set_download_button_state(busy_btn_state)
@@ -2849,13 +2860,24 @@ class YtDlpGuiApp:
 
         def _worker() -> None:
             try:
+                subtitle_report: dict[str, Any] = {}
                 filepath = download_media(
                     req,
                     progress_cb=lambda data: self._event_queue.put(("progress", data)),
                     log_cb=lambda msg: self._event_queue.put(("log", msg)),
                     cancel_event=self._cancel_event,
+                    subtitle_report=subtitle_report,
                 )
-                self._event_queue.put(("download_ok", filepath))
+                self._event_queue.put(
+                    (
+                        "download_ok",
+                        {
+                            "filepath": filepath,
+                            "subtitle_report": subtitle_report,
+                            "req": req,
+                        },
+                    )
+                )
             except Exception as exc:
                 self._event_queue.put(("task_error", exc))
 
@@ -3040,6 +3062,126 @@ class YtDlpGuiApp:
                 pass
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _start_background_curl_cffi_check(self) -> None:
+        def _worker() -> None:
+            try:
+                ok, state = ensure_curl_cffi_installed()
+                if ok and state == "installed":
+                    self._event_queue.put(
+                        ("log", "Tarayıcı taklidi desteği (curl_cffi) arka planda kuruldu; sonraki indirmelerde aktif olacak.")
+                    )
+            except Exception:
+                pass
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    @staticmethod
+    def _format_lang_display(code: str) -> str:
+        clean = (code or "").strip()
+        lower = clean.lower()
+        base = lower.split("-", 1)[0]
+        name = LANGUAGE_DISPLAY_NAMES.get(lower) or LANGUAGE_DISPLAY_NAMES.get(base)
+        return f"{name} ({clean})" if name else clean
+
+    def _start_subtitle_fallback_translation(
+        self,
+        filepath: str,
+        req: DownloadRequest,
+        missing_langs: list[str],
+        source_srt: str,
+        fallback_orig_lang: str,
+    ) -> None:
+        self._active_task_kind = "sub_translate"
+        self._cancel_event.clear()
+        self.var_progress.set(0.0)
+        self.var_metrics.set("")
+        self._set_busy(True, indeterminate=True)
+        langs_txt = ", ".join(missing_langs)
+        self._set_status(f"Eksik altyazılar ({langs_txt}) çevriliyor...")
+        self._append_log(f"Yedek altyazı çevirisi başlatılıyor: {langs_txt}")
+
+        def _worker() -> None:
+            temp_dir_obj: tempfile.TemporaryDirectory[str] | None = None
+            try:
+                src_path = Path(source_srt) if source_srt else None
+                if (src_path is None or not src_path.is_file()) and fallback_orig_lang:
+                    temp_dir_obj = tempfile.TemporaryDirectory(prefix="ytdlp_sub_src_")
+                    self._event_queue.put(
+                        ("log", f"Kaynak için orijinal '{fallback_orig_lang}' altyazısı çekiliyor...")
+                    )
+                    src_path = download_temp_source_srt(
+                        url=req.url,
+                        source_lang=fallback_orig_lang,
+                        temp_dir=Path(temp_dir_obj.name),
+                        ffmpeg_location=req.ffmpeg_location,
+                        cookies_browser=req.cookies_browser,
+                        log_cb=lambda msg: self._event_queue.put(("log", msg)),
+                    )
+
+                if src_path is None or not src_path.is_file():
+                    raise RuntimeError("Çeviri için kullanılacak kaynak .srt altyazı dosyası alınamadı.")
+
+                video_path = Path(filepath) if filepath else None
+                base_stem = video_path.stem if (video_path and video_path.stem) else src_path.stem.rsplit(".", 1)[0]
+                out_dir = video_path.parent if (video_path and video_path.parent.is_dir()) else Path(req.output_dir)
+
+                created: list[tuple[str, Path]] = []
+                for target_lang in missing_langs:
+                    if self._cancel_event.is_set():
+                        raise UserCancelledError("İptal edildi")
+                    out_srt = out_dir / f"{base_stem}.{target_lang}.srt"
+                    self._event_queue.put(
+                        ("log", f"Altyazı çevriliyor ({src_path.name} → {out_srt.name})...")
+                    )
+                    translate_srt_file(
+                        source_srt=src_path,
+                        target_srt=out_srt,
+                        target_lang=target_lang,
+                        cancel_event=self._cancel_event,
+                    )
+                    created.append((target_lang, out_srt))
+
+                did_embed = False
+                if (
+                    created
+                    and req.embed_subs
+                    and req.mode == "video"
+                    and req.ffmpeg_location
+                    and video_path is not None
+                    and video_path.is_file()
+                    and video_path.suffix.lower() in (".mkv", ".mp4", ".mov", ".m4a")
+                ):
+                    self._event_queue.put(
+                        ("log", f"Çevrilen altyazılar videoya gömülüyor: {video_path.name}")
+                    )
+                    did_embed = embed_additional_subtitles_ffmpeg(
+                        video_path=video_path,
+                        new_subs=created,
+                        ffmpeg_location=req.ffmpeg_location,
+                    )
+
+                self._event_queue.put(
+                    (
+                        "sub_translate_ok",
+                        {
+                            "langs": [lang for lang, _ in created],
+                            "embedded": did_embed,
+                            "filepath": filepath,
+                        },
+                    )
+                )
+            except Exception as exc:
+                self._event_queue.put(("sub_translate_err", exc))
+            finally:
+                if temp_dir_obj is not None:
+                    try:
+                        temp_dir_obj.cleanup()
+                    except Exception:
+                        pass
+
+        self._worker_thread = threading.Thread(target=_worker, daemon=True)
+        self._worker_thread.start()
 
     def _on_check_updates(self) -> None:
         if self._is_busy:
@@ -3448,7 +3590,14 @@ class YtDlpGuiApp:
             self._set_busy(False, indeterminate=False)
             self.var_progress.set(100.0)
             self.var_metrics.set("%100")
-            filepath = str(payload or "")
+            if isinstance(payload, dict):
+                filepath = str(payload.get("filepath") or "")
+                sub_report = payload.get("subtitle_report") if isinstance(payload.get("subtitle_report"), dict) else {}
+                done_req = payload.get("req") if isinstance(payload.get("req"), DownloadRequest) else None
+            else:
+                filepath = str(payload or "")
+                sub_report = {}
+                done_req = None
             filename = Path(filepath).name if filepath else ""
             msg = f"İndirme tamamlandı: {filename}" if filename else "İndirme başarıyla tamamlandı."
             self._set_status(msg, is_success=True)
@@ -3457,6 +3606,87 @@ class YtDlpGuiApp:
             completed_target = filepath if (filepath and Path(filepath).exists()) else job_output_dir
             if completed_target:
                 self._show_open_completed_button(completed_target)
+
+            missing_langs = [str(x) for x in (sub_report.get("missing_langs") or []) if x]
+            source_srt = str(sub_report.get("source_srt") or "")
+            fallback_orig = str(sub_report.get("fallback_orig_lang") or "")
+            started_fallback = False
+            if (
+                done_req is not None
+                and not done_req.download_playlist
+                and missing_langs
+                and (source_srt or fallback_orig)
+            ):
+                missing_lines = "\n".join(f"• {self._format_lang_display(c)}" for c in missing_langs)
+                src_desc = (
+                    Path(source_srt).name
+                    if source_srt
+                    else f"videonun orijinal '{fallback_orig}' altyazısı"
+                )
+                video_ext = Path(filepath).suffix.lower() if filepath else ""
+                can_embed_after = bool(
+                    done_req.embed_subs
+                    and done_req.mode == "video"
+                    and self.ffmpeg_path
+                    and filepath
+                    and Path(filepath).is_file()
+                    and video_ext in (".mkv", ".mp4", ".mov", ".m4a")
+                )
+                embed_note = (
+                    " ve videonun içine gömülmesini"
+                    if can_embed_after
+                    else ""
+                )
+                confirm_tr = messagebox.askyesno(
+                    "Eksik Altyazılar — Otomatik Çeviri",
+                    f"Şu altyazı dilleri indirilemedi (YouTube hız sınırı/engeli):\n{missing_lines}\n\n"
+                    f"Kaynak: {src_desc}\n\n"
+                    f"Ücretsiz Google Çeviri ile otomatik .srt dosyası oluşturulmasını{embed_note} "
+                    "ister misiniz?",
+                    parent=self.root,
+                )
+                if confirm_tr:
+                    started_fallback = True
+                    self._start_subtitle_fallback_translation(
+                        filepath=filepath,
+                        req=done_req,
+                        missing_langs=missing_langs,
+                        source_srt=source_srt,
+                        fallback_orig_lang=fallback_orig,
+                    )
+
+            if not started_fallback:
+                if self._download_queue:
+                    self._start_next_queued_download()
+                else:
+                    self._set_download_button_state("done")
+        elif kind == "sub_translate_ok":
+            self._active_task_kind = None
+            self._set_busy(False, indeterminate=False)
+            self.var_progress.set(100.0)
+            self.var_metrics.set("%100")
+            tr_langs = ", ".join(payload.get("langs") or [])
+            did_embed = bool(payload.get("embedded"))
+            embed_txt = " ve videoya gömüldü" if did_embed else ""
+            tr_msg = f"Altyazılar otomatik çevrildi ({tr_langs}){embed_txt}."
+            self._set_status(tr_msg, is_success=True)
+            self._append_log(tr_msg)
+            if self._download_queue:
+                self._start_next_queued_download()
+            else:
+                self._set_download_button_state("done")
+        elif kind == "sub_translate_err":
+            self._active_task_kind = None
+            self._set_busy(False, indeterminate=False)
+            self.var_progress.set(100.0)
+            self.var_metrics.set("%100")
+            err_exc = payload
+            if isinstance(err_exc, UserCancelledError) or self._cancel_event.is_set():
+                err_msg = "Otomatik altyazı çevirisi iptal edildi."
+            else:
+                err_msg = f"Otomatik altyazı çevirisi başarısız oldu: {err_exc}"
+            self._set_status(err_msg, is_error=True)
+            self._append_log(err_msg)
             if self._download_queue:
                 self._start_next_queued_download()
             else:

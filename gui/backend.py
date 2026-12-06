@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from gui.config import get_repo_root
+from gui.subtitle_translate import pick_best_source_srt, pick_fallback_orig_lang
 
 
 def _ensure_yt_dlp_importable() -> None:
@@ -1069,10 +1070,17 @@ def fetch_video_info(
 class _GuiYoutubeDL(YoutubeDL):
     """Altyazı indirme hatalarında (ör. HTTP 429) yeniden deneyen ve videoyu kesmeyen sarmalayıcı."""
 
+    def __init__(self, params: dict[str, Any] | None = None, auto_init: bool = True) -> None:
+        super().__init__(params=params, auto_init=auto_init)
+        self.downloaded_subtitles: dict[str, str] = {}
+        self.missing_subtitles: list[str] = []
+        self.last_info_dict: dict[str, Any] | None = None
+
     def _write_subtitles(self, info_dict: dict[str, Any], filename: str) -> Any:
         prev_ignore = self.params.get("ignoreerrors")
         self.params["ignoreerrors"] = True
         try:
+            self.last_info_dict = info_dict
             orig_subs = info_dict.get("requested_subtitles")
             if isinstance(orig_subs, dict) and len(orig_subs) > 1:
                 ordered = dict(
@@ -1114,6 +1122,16 @@ class _GuiYoutubeDL(YoutubeDL):
                 finally:
                     info_dict["requested_subtitles"] = orig_subs
 
+            for lang, sub_info in orig_subs.items():
+                lang_str = str(lang)
+                fp = str(sub_info.get("filepath") or "") if isinstance(sub_info, dict) else ""
+                if fp:
+                    self.downloaded_subtitles[lang_str] = fp
+                elif isinstance(sub_info, dict) and sub_info.get("data") is not None:
+                    self.downloaded_subtitles.setdefault(lang_str, "")
+                elif lang_str not in self.missing_subtitles:
+                    self.missing_subtitles.append(lang_str)
+
             return ret
         finally:
             self.params["ignoreerrors"] = prev_ignore
@@ -1124,6 +1142,7 @@ def download_media(
     progress_cb: Callable[[dict[str, Any]], None],
     log_cb: Callable[[str], None] | None,
     cancel_event: threading.Event,
+    subtitle_report: dict[str, Any] | None = None,
 ) -> str:
     """Medyayı indirir ve ilerleme güncellemelerini progress_cb ile bildirir."""
     last_filepath = ""
@@ -1217,5 +1236,30 @@ def download_media(
 
     with _GuiYoutubeDL(opts) as ydl:
         ydl.download([req.url])
+
+        if subtitle_report is not None and req.download_subs and not req.download_playlist:
+            resolved_subs: dict[str, str] = {}
+            for lang, raw_fp in ydl.downloaded_subtitles.items():
+                if not raw_fp:
+                    continue
+                p = Path(raw_fp)
+                srt_alt = p.with_suffix(".srt")
+                if srt_alt.is_file():
+                    resolved_subs[lang] = str(srt_alt)
+                elif p.is_file():
+                    resolved_subs[lang] = str(p)
+
+            video_dir = Path(last_filepath).parent if last_filepath else None
+            src_srt = pick_best_source_srt(resolved_subs, video_dir)
+            last_info = ydl.last_info_dict or {}
+            fallback_orig = pick_fallback_orig_lang(
+                last_info.get("subtitles"),
+                last_info.get("automatic_captions"),
+                excluded=set(ydl.missing_subtitles),
+            )
+            subtitle_report["missing_langs"] = list(ydl.missing_subtitles)
+            subtitle_report["downloaded_subs"] = resolved_subs
+            subtitle_report["source_srt"] = str(src_srt) if src_srt else ""
+            subtitle_report["fallback_orig_lang"] = fallback_orig or ""
 
     return last_filepath

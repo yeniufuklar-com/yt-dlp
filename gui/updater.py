@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -20,6 +21,58 @@ from gui import APP_VERSION, FORK_REPO, RELEASES_URL
 from gui.config import get_repo_root
 
 BUILD_META_FILENAME = ".build_meta.json"
+CURL_CFFI_SPEC = "curl-cffi>=0.10,<0.18"
+
+
+def is_curl_cffi_available() -> bool:
+    """yt-dlp tarafından desteklenen sürümde curl_cffi kurulu mu kontrol eder."""
+    if importlib.util.find_spec("curl_cffi") is None:
+        return False
+    try:
+        import curl_cffi  # type: ignore[import-not-found]
+
+        raw_ver = str(getattr(curl_cffi, "__version__", "") or "")
+        parts = tuple(int(p) for p in re.split(r"[^\d]+", raw_ver)[:3] if p.isdigit())
+        return parts == (0, 5, 10) or (0, 10) <= parts < (0, 18)
+    except Exception:
+        return False
+
+
+def ensure_curl_cffi_installed(repo_root: Path | None = None) -> tuple[bool, str]:
+    """Eksikse aktif sanal ortam içine curl_cffi paketini pip ile kurar (hata verirse çökmez)."""
+    if is_frozen_app():
+        return (True, "frozen")
+    if is_curl_cffi_available():
+        return (True, "already_installed")
+
+    root = (repo_root or get_repo_root()).resolve()
+    venv_dir = (root / ".venv").resolve()
+    exe_path = Path(sys.executable).resolve()
+    in_venv = sys.prefix != getattr(sys, "base_prefix", sys.prefix) or venv_dir in exe_path.parents
+    if not in_venv:
+        return (False, "not_in_venv")
+
+    kwargs: dict[str, object] = {
+        "capture_output": True,
+        "text": True,
+        "timeout": 120,
+    }
+    if sys.platform == "win32" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+
+    try:
+        res = subprocess.run(
+            [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--quiet", CURL_CFFI_SPEC],
+            **kwargs,  # type: ignore[arg-type]
+        )
+    except Exception as exc:
+        return (False, str(exc))
+
+    if res.returncode == 0:
+        importlib.invalidate_caches()
+        return (True, "installed")
+    detail = (res.stderr or res.stdout or "").strip()
+    return (False, detail or f"pip exit code {res.returncode}")
 
 
 def _get_yt_dlp_version() -> str:
@@ -413,7 +466,7 @@ def check_git_updates(repo_root: Path | None = None, repo: str = FORK_REPO) -> U
     )
 
 
-def apply_git_update(repo_root: Path | None = None) -> UpdateApplyResult:
+def apply_git_update(repo_root: Path | None = None, sync_deps: bool = True) -> UpdateApplyResult:
     """Kaynak kod kurulumunu fork (origin) üzerinden fast-forward pull ile günceller."""
     root = repo_root or get_repo_root()
     if shutil.which("git") is None:
@@ -447,10 +500,16 @@ def apply_git_update(repo_root: Path | None = None) -> UpdateApplyResult:
             msg = f"Güncelleme uygulanamadı: {first_line}"
         return UpdateApplyResult(success=False, needs_restart=False, message=msg)
 
+    msg = "Güncelleme tamamlandı. Değişikliklerin geçerli olması için uygulamayı yeniden başlatın."
+    if sync_deps:
+        ok_cffi, state_cffi = ensure_curl_cffi_installed(root)
+        if ok_cffi and state_cffi == "installed":
+            msg = f"{msg} (Tarayıcı taklidi paketi curl_cffi de kuruldu.)"
+
     return UpdateApplyResult(
         success=True,
         needs_restart=True,
-        message="Güncelleme tamamlandı. Değişikliklerin geçerli olması için uygulamayı yeniden başlatın.",
+        message=msg,
         updated_path=str(root),
     )
 
@@ -717,6 +776,7 @@ def apply_zip_source_update(
     branch: str = "master",
     progress_cb: Callable[[float, int, int], None] | None = None,
     opener=None,
+    sync_deps: bool = True,
 ) -> UpdateApplyResult:
     """Git olmayan Python kurulumunu fork ZIP arşivi indirerek yerinde günceller."""
     root = (target_root or get_repo_root()).resolve()
@@ -814,10 +874,16 @@ def apply_zip_source_update(
             except OSError:
                 pass
 
+    msg = "Güncelleme tamamlandı. Değişikliklerin geçerli olması için uygulamayı yeniden başlatın."
+    if sync_deps and opener is None:
+        ok_cffi, state_cffi = ensure_curl_cffi_installed(root)
+        if ok_cffi and state_cffi == "installed":
+            msg = f"{msg} (Tarayıcı taklidi paketi curl_cffi de kuruldu.)"
+
     return UpdateApplyResult(
         success=True,
         needs_restart=True,
-        message="Güncelleme tamamlandı. Değişikliklerin geçerli olması için uygulamayı yeniden başlatın.",
+        message=msg,
         updated_path=str(root),
     )
 

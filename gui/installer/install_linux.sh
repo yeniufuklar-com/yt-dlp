@@ -129,7 +129,7 @@ if [ "$NO_PIP" -eq 0 ]; then
   if [ -x "$INSTALL_DIR/.venv/bin/python" ] && "$INSTALL_DIR/.venv/bin/python" -c "import tkinter" >/dev/null 2>&1; then
     RUNNER_PY="$INSTALL_DIR/.venv/bin/python"
     echo "[3/4] Önerilen bağımlılıklar kuruluyor (internet yoksa atlanır)..."
-    if ! (cd "$INSTALL_DIR" && "$RUNNER_PY" -m pip install --quiet --upgrade ".[default]" >/dev/null 2>&1); then
+    if ! (cd "$INSTALL_DIR" && "$RUNNER_PY" -m pip install --quiet --upgrade ".[default,curl-cffi]" >/dev/null 2>&1); then
       echo "[BİLGİ] Ek paket kurulumu atlandı; temel özelliklerle çalışacak."
     fi
   else

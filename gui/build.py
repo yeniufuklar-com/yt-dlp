@@ -79,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
         "--collect-submodules",
         "gui",
     ]
+    if importlib.util.find_spec("curl_cffi") is not None:
+        cmd.extend(["--collect-all", "curl_cffi"])
 
     if args.ffmpeg_dir is not None:
         ffmpeg_dir = args.ffmpeg_dir.resolve()

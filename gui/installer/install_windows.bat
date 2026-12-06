@@ -122,7 +122,7 @@ if not !errorlevel!==0 (
 if exist "!VENV_PY!" (
     echo.
     echo [4/4] Onerilen ag/medya paketleri kontrol ediliyor...
-    "!VENV_PY!" -m pip install --disable-pip-version-check --quiet certifi mutagen pycryptodomex requests urllib3 websockets yt-dlp-ejs
+    "!VENV_PY!" -m pip install --disable-pip-version-check --quiet certifi mutagen pycryptodomex requests urllib3 websockets yt-dlp-ejs "curl-cffi>=0.10,<0.18"
     if not !errorlevel!==0 (
         echo [BILGI] Ek paket kurulumu atlandi veya kismen yuklendi; temel ozellikler calisacaktir.
     )

@@ -6,6 +6,7 @@ import hashlib
 import re
 import sys
 import threading
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -812,10 +813,14 @@ def build_ydl_options(
         langs = [item.strip() for item in (req.sub_langs or "tr,en").split(",") if item.strip()]
         if not langs:
             langs = ["tr", "en"]
+        langs = sorted(
+            langs,
+            key=lambda c: 0 if (c.lower() == "tr" or c.lower().startswith("tr-")) else 1,
+        )
         opts["writesubtitles"] = True
         opts["writeautomaticsub"] = True
         opts["subtitleslangs"] = langs
-        opts["sleep_interval_subtitles"] = 3
+        opts["sleep_interval_subtitles"] = 5 if len(langs) >= 4 else 3
         video_fmt = req.video_format if req.video_format in ("mp4", "mkv", "webm", "original") else "mp4"
         embed_subs_active = bool(req.embed_subs and has_ffmpeg and req.mode == "video")
         embed_into_webm = bool(embed_subs_active and video_fmt == "webm")
@@ -1062,13 +1067,54 @@ def fetch_video_info(
 
 
 class _GuiYoutubeDL(YoutubeDL):
-    """Altyazı indirme hatalarında (ör. HTTP 429) video indirmeyi yarıda kesmeyen sarmalayıcı."""
+    """Altyazı indirme hatalarında (ör. HTTP 429) yeniden deneyen ve videoyu kesmeyen sarmalayıcı."""
 
     def _write_subtitles(self, info_dict: dict[str, Any], filename: str) -> Any:
         prev_ignore = self.params.get("ignoreerrors")
         self.params["ignoreerrors"] = True
         try:
-            return super()._write_subtitles(info_dict, filename)
+            orig_subs = info_dict.get("requested_subtitles")
+            if isinstance(orig_subs, dict) and len(orig_subs) > 1:
+                ordered = dict(
+                    sorted(
+                        orig_subs.items(),
+                        key=lambda kv: 0 if (str(kv[0]).lower() == "tr" or str(kv[0]).lower().startswith("tr-")) else 1,
+                    )
+                )
+                orig_subs.clear()
+                orig_subs.update(ordered)
+
+            ret = super()._write_subtitles(info_dict, filename)
+            if not isinstance(orig_subs, dict) or not orig_subs:
+                return ret
+
+            if not isinstance(ret, list):
+                ret = [] if ret is None else list(ret)
+
+            for delay in (8, 16):
+                missing = {
+                    lang: sub_info
+                    for lang, sub_info in orig_subs.items()
+                    if isinstance(sub_info, dict)
+                    and sub_info.get("data") is None
+                    and not sub_info.get("filepath")
+                }
+                if not missing:
+                    break
+                missing_list = ", ".join(missing.keys())
+                self.to_screen(
+                    f"[info] Eksik altyazılar ({missing_list}) için {delay} saniye beklenip yeniden deneniyor..."
+                )
+                time.sleep(delay)
+                info_dict["requested_subtitles"] = missing
+                try:
+                    retry_ret = super()._write_subtitles(info_dict, filename)
+                    if isinstance(retry_ret, list):
+                        ret.extend(retry_ret)
+                finally:
+                    info_dict["requested_subtitles"] = orig_subs
+
+            return ret
         finally:
             self.params["ignoreerrors"] = prev_ignore
 

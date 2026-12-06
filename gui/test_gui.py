@@ -726,6 +726,47 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(seen_ignore_inside, [True])
         self.assertFalse(ydl.params.get("ignoreerrors"))
 
+        # Çoklu altyazıda tr en başa çekilmeli ve >=4 dilde bekleme 5 sn olmalı
+        req_many = DownloadRequest(
+            url="https://example.com/v",
+            output_dir="/tmp",
+            download_subs=True,
+            sub_langs="en-orig,de-orig,fr-orig,tr",
+            ffmpeg_location="/usr/bin/ffmpeg",
+        )
+        opts_many = build_ydl_options(req_many)
+        self.assertEqual(opts_many["subtitleslangs"][0], "tr")
+        self.assertEqual(opts_many["sleep_interval_subtitles"], 5)
+
+        # 429 sonrası eksik kalan altyazı bekleyip yeniden denenmeli
+        calls: list[list[str]] = []
+
+        def _fake_retry_write(self_ydl, info_dict, filename):
+            subs = info_dict["requested_subtitles"]
+            calls.append(list(subs.keys()))
+            if len(calls) == 1:
+                subs["en"]["filepath"] = "/tmp/x.en.vtt"
+                return [("/tmp/x.en.vtt", "/tmp/x.en.vtt")]
+            subs["tr"]["filepath"] = "/tmp/x.tr.vtt"
+            return [("/tmp/x.tr.vtt", "/tmp/x.tr.vtt")]
+
+        info_retry = {
+            "id": "x",
+            "requested_subtitles": {
+                "en": {"ext": "vtt"},
+                "tr": {"ext": "vtt"},
+            },
+        }
+        with mock.patch("gui.backend.YoutubeDL._write_subtitles", _fake_retry_write):
+            with mock.patch("gui.backend.time.sleep") as mock_sleep:
+                res_retry = ydl._write_subtitles(info_retry, "/tmp/x.mp4")
+
+        self.assertEqual(calls, [["tr", "en"], ["tr"]])
+        mock_sleep.assert_called_once_with(8)
+        self.assertEqual(len(res_retry), 2)
+        self.assertEqual(info_retry["requested_subtitles"]["tr"]["filepath"], "/tmp/x.tr.vtt")
+        self.assertEqual(info_retry["requested_subtitles"]["en"]["filepath"], "/tmp/x.en.vtt")
+
     def test_subtitles_srt_conversion_options_and_ffmpeg(self) -> None:
         # MP4/MKV + FFmpeg: srt/best tercihi ve once FFmpegSubtitlesConvertor (before_dl), sonra FFmpegEmbedSubtitle
         req_mp4 = DownloadRequest(

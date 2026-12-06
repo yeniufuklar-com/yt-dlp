@@ -29,6 +29,7 @@ from gui.backend import (  # noqa: E402
     compute_archive_path,
     count_archive_entries,
     fetch_video_info,
+    find_existing_single_video_files,
     format_bytes,
     format_duration,
     format_playlist_range,
@@ -818,6 +819,40 @@ class BackendTests(unittest.TestCase):
                 self.assertIn("Merhaba dunya", srt_path.read_text(encoding="utf-8"))
                 self.assertEqual(updated_info["requested_subtitles"]["tr"]["ext"], "srt")
                 self.assertEqual(updated_info["requested_subtitles"]["tr"]["filepath"], str(srt_path))
+
+    def test_overwrite_existing_options_and_detection(self) -> None:
+        req_keep = DownloadRequest(
+            url="https://example.com/v",
+            output_dir="/tmp",
+            download_archive="/tmp/.ytdlp_archives/abc.txt",
+            overwrite_existing=False,
+        )
+        opts_keep = build_ydl_options(req_keep)
+        self.assertTrue(opts_keep["continuedl"])
+        self.assertNotIn("overwrites", opts_keep)
+        self.assertEqual(opts_keep["download_archive"], "/tmp/.ytdlp_archives/abc.txt")
+
+        req_over = DownloadRequest(
+            url="https://example.com/v",
+            output_dir="/tmp",
+            download_archive="/tmp/.ytdlp_archives/abc.txt",
+            overwrite_existing=True,
+        )
+        opts_over = build_ydl_options(req_over)
+        self.assertTrue(opts_over["overwrites"])
+        self.assertFalse(opts_over["continuedl"])
+        self.assertNotIn("download_archive", opts_over)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            title = "ANTHROPY | AI Short Film"
+            self.assertEqual(find_existing_single_video_files(tmp, title), [])
+            sanitized_dir = Path(tmp) / "ANTHROPY ｜ AI Short Film"
+            sanitized_dir.mkdir(parents=True, exist_ok=True)
+            (sanitized_dir / "ANTHROPY ｜ AI Short Film.tr.srt").write_text("1", encoding="utf-8")
+            self.assertEqual(find_existing_single_video_files(tmp, title), [])
+            existing_mkv = sanitized_dir / "ANTHROPY ｜ AI Short Film.mkv"
+            existing_mkv.write_bytes(b"fake")
+            self.assertEqual(find_existing_single_video_files(tmp, title), [existing_mkv])
 
 
 class HistoryTests(unittest.TestCase):

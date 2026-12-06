@@ -147,6 +147,7 @@ class DownloadRequest:
     download_archive: str | None = None
     audio_language: str = "auto"
     audio_languages: list[str] = field(default_factory=list)
+    overwrite_existing: bool = False
 
 
 class GuiLogger:
@@ -558,6 +559,32 @@ def count_archive_entries(archive_file: str | Path | None) -> int:
         return 0
 
 
+MEDIA_FILE_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".m4a", ".mp3", ".opus", ".wav", ".flac"}
+
+
+def find_existing_single_video_files(output_dir: str, title: str) -> list[Path]:
+    """Tekil video için hedef alt klasörde daha önce indirilmiş medya dosyalarını bulur."""
+    clean_title = (title or "").strip()
+    if not clean_title or not output_dir:
+        return []
+    outtmpl = str(Path(output_dir) / "%(title).80s" / "%(title).80s.%(ext)s")
+    try:
+        ydl = YoutubeDL({"outtmpl": outtmpl, "windowsfilenames": True, "quiet": True, "no_warnings": True})
+        prepared = Path(ydl.prepare_filename({"title": clean_title, "ext": "mp4"}))
+    except Exception:
+        return []
+    target_dir = prepared.parent
+    if not target_dir.is_dir():
+        return []
+    try:
+        return sorted(
+            p for p in target_dir.iterdir()
+            if p.is_file() and p.suffix.lower() in MEDIA_FILE_EXTS
+        )
+    except OSError:
+        return []
+
+
 def format_playlist_range(indices: Iterable[int]) -> str:
     """Seçili 1-tabanlı video indekslerini kompakt yt-dlp aralık metnine çevirir."""
     cleaned = sorted({i for i in indices if isinstance(i, int) and i >= 1})
@@ -686,7 +713,10 @@ def build_ydl_options(
         "fragment_retries": 3,
     }
 
-    if req.download_archive and req.download_archive.strip():
+    if req.overwrite_existing:
+        opts["overwrites"] = True
+        opts["continuedl"] = False
+    elif req.download_archive and req.download_archive.strip():
         opts["download_archive"] = req.download_archive.strip()
 
     if req.download_playlist and req.playlist_items.strip():

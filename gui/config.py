@@ -93,6 +93,7 @@ class AppConfig:
     sponsorblock: bool = False
     cookies_browser: str = "none"
     show_advanced: bool = False
+    overwrite_existing: bool = False
 
     def normalized(self) -> "AppConfig":
         """Geçersiz veya eksik alanları güvenli varsayılanlarla düzeltir."""
@@ -123,6 +124,7 @@ class AppConfig:
             sponsorblock=bool(self.sponsorblock),
             cookies_browser=cookies_browser,
             show_advanced=bool(self.show_advanced),
+            overwrite_existing=bool(self.overwrite_existing),
         )
 
 
@@ -151,6 +153,7 @@ def load_config(config_path: Path | None = None) -> AppConfig:
             sponsorblock=bool(raw.get("sponsorblock", False)),
             cookies_browser=str(raw.get("cookies_browser", "none")),
             show_advanced=bool(raw.get("show_advanced", False)),
+            overwrite_existing=bool(raw.get("overwrite_existing", False)),
         ).normalized()
     except (OSError, ValueError, TypeError):
         return AppConfig().normalized()

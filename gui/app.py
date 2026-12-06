@@ -27,6 +27,7 @@ from gui.backend import (
     count_archive_entries,
     download_media,
     fetch_video_info,
+    find_existing_single_video_files,
     format_bytes,
     format_playlist_range,
     parse_playlist_range,
@@ -640,6 +641,7 @@ class YtDlpGuiApp:
         self.var_time_end = tk.StringVar(value="")
         self.var_embed_metadata = tk.BooleanVar(value=self.config.embed_metadata)
         self.var_sponsorblock = tk.BooleanVar(value=self.config.sponsorblock)
+        self.var_overwrite = tk.BooleanVar(value=self.config.overwrite_existing)
         self.var_browser_label = tk.StringVar()
         self.var_audio_lang_label = tk.StringVar(value="Orijinal / Varsayılan")
         self.var_audio_lang_hint = tk.StringVar(value="")
@@ -665,6 +667,7 @@ class YtDlpGuiApp:
             self.var_embed_subs,
             self.var_embed_metadata,
             self.var_sponsorblock,
+            self.var_overwrite,
             self.var_browser_label,
             self.var_quality_label,
             self.var_format_label,
@@ -1066,6 +1069,20 @@ class YtDlpGuiApp:
         )
         self.combo_browser.pack(side="left")
 
+        # Satır 3: Mevcut Dosya Üzerine Yazma
+        self.chk_overwrite = ttk.Checkbutton(
+            self.advanced_card,
+            text="Mevcut dosyanın üzerine yaz",
+            variable=self.var_overwrite,
+            style="Card.TCheckbutton",
+        )
+        self.chk_overwrite.grid(row=3, column=0, sticky="w", pady=(6, 0), padx=(0, 10))
+        ttk.Label(
+            self.advanced_card,
+            text="(aynı video farklı ses/kaliteyle tekrar indirildiğinde eskisini yeniler)",
+            style="Muted.TLabel",
+        ).grid(row=3, column=1, sticky="w", pady=(6, 0))
+
         # 2d. Eylem ve İlerleme Kartı
         progress_card = self._make_card(parent)
         progress_card._outer_frame.grid(row=4, column=0, sticky="ew", pady=(0, 6))  # type: ignore[attr-defined]
@@ -1353,6 +1370,10 @@ class YtDlpGuiApp:
         self._add_tooltip(
             self.combo_browser,
             "Yaş sınırlı, üyelere özel veya bot doğrulaması isteyen videolarda seçili tarayıcıdaki açık oturum çerezlerini kullanır.",
+        )
+        self._add_tooltip(
+            self.chk_overwrite,
+            "Hedef klasörde aynı isimde bir medya dosyası zaten varsa atlamak yerine seçili yeni ayarlarla (ör. yeni dublaj/kalite) üzerine yazar.",
         )
         self._add_tooltip(self.btn_download, "Seçili ayarlarla indirme işlemini başlatır.")
         self._add_tooltip(
@@ -2557,6 +2578,7 @@ class YtDlpGuiApp:
         self.entry_time_end.configure(state=state_normal)
         self.chk_metadata.configure(state=state_normal)
         self.chk_sponsorblock.configure(state=state_normal)
+        self.chk_overwrite.configure(state=state_normal)
         self.combo_browser.configure(state=state_combo)
         if busy:
             self.combo_audio_lang.configure(state="disabled")
@@ -2614,6 +2636,7 @@ class YtDlpGuiApp:
         self.config.embed_subs = bool(self.var_embed_subs.get())
         self.config.embed_metadata = bool(self.var_embed_metadata.get())
         self.config.sponsorblock = bool(self.var_sponsorblock.get())
+        self.config.overwrite_existing = bool(self.var_overwrite.get())
         self.config.cookies_browser = self._selected_browser_key()
 
     def _on_fetch_info(self) -> None:
@@ -2671,6 +2694,7 @@ class YtDlpGuiApp:
             "cookies_browser": req.cookies_browser,
             "audio_language": req.audio_language,
             "audio_languages": list(req.audio_languages),
+            "overwrite_existing": req.overwrite_existing,
         }
 
     def _request_from_history(self, entry: HistoryEntry, output_dir: str, use_archive: bool) -> DownloadRequest:
@@ -2716,6 +2740,7 @@ class YtDlpGuiApp:
             audio_languages=[
                 str(x) for x in (params.get("audio_languages") or []) if isinstance(x, str)
             ],
+            overwrite_existing=bool(params.get("overwrite_existing", self.config.overwrite_existing)),
         )
 
     @staticmethod
@@ -2900,7 +2925,27 @@ class YtDlpGuiApp:
             download_archive=archive_file,
             audio_language=self._selected_audio_lang_key,
             audio_languages=selected_audio_langs,
+            overwrite_existing=self.config.overwrite_existing,
         )
+
+        if not req.download_playlist and not req.overwrite_existing:
+            probe_title = self._video_info.title if (self._video_info and self._video_info.url == url) else ""
+            existing_files = find_existing_single_video_files(str(out_path), probe_title)
+            if existing_files:
+                answer = messagebox.askyesnocancel(
+                    "Mevcut Dosya Bulundu",
+                    f"'{existing_files[0].name}' dosyası hedef klasörde zaten mevcut.\n\n"
+                    "Eski dosyanın üzerine yazıp seçili yeni ayarlarla (ör. yeni dublaj/kalite) "
+                    "yeniden indirmek ister misiniz?\n\n"
+                    "• Evet: Eski dosyanın üzerine yaz ve yeniden indir\n"
+                    "• Hayır: Mevcut dosyayı koru (atla)\n"
+                    "• İptal: İndirmeyi başlatma",
+                    parent=self.root,
+                )
+                if answer is None:
+                    return
+                if answer is True:
+                    req.overwrite_existing = True
 
         fmt_display = (
             self.config.audio_format.upper()

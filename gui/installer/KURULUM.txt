@@ -1,10 +1,10 @@
-MCD YouTube İndirici - Taşınabilir Kurulum Rehberi
-==================================================
+Yeni Ufuklar - YouTube İndirici : Taşınabilir Kurulum Rehberi
+================================================================
 
 Bu paket hem Windows hem de Linux için yerel kurulum betikleri içerir.
 Kurulum sırasında istediğiniz klasör yolunu girebilir (ör. D:\Programlar\yt-dlp)
 veya boş bırakıp Enter'a basarak varsayılan konuma kurulum yapabilirsiniz.
-Her iki kurulum da Masaüstüne kısayol ekler.
+Her iki kurulum da Masaüstüne kısayol ekler ve FFmpeg yoksa otomatik kurulum sunar.
 
 1. WINDOWS KURULUMU
 -------------------
@@ -13,8 +13,10 @@ Her iki kurulum da Masaüstüne kısayol ekler.
    veya PowerShell: winget install -e --id Python.Python.3.12).
 3. "install_windows.bat" dosyasına çift tıklayın.
 4. Kurulum klasörü sorulur (Enter ile varsayılan: %LOCALAPPDATA%\yt-dlp-gui).
-5. Masaüstüne (D: gibi başka sürücüye taşınmış olsa dahi) ve Başlat Menüsüne
-   "MCD YouTube İndirici" kısayolu oluşturulur.
+5. FFmpeg kurulu değilse otomatik kurulum (winget / taşınabilir indirici) sunulur.
+   İstediğiniz zaman "install_ffmpeg.bat" dosyasını da ayrıca çalıştırabilirsiniz.
+6. Masaüstüne (D: gibi başka sürücüye taşınmış olsa dahi) ve Başlat Menüsüne
+   "Yeni Ufuklar - YouTube İndirici" kısayolu oluşturulur.
 
 2. LINUX KURULUMU
 -----------------
@@ -24,10 +26,18 @@ Her iki kurulum da Masaüstüne kısayol ekler.
      chmod +x install_linux.sh && ./install_linux.sh
    (Varsayılan konum ~/.local/share/yt-dlp-gui; farklı klasör için yolu
    yazın veya Enter ile geçin.)
-4. Masaüstüne "yt-dlp-gui.desktop" kısayolu, uygulama menüsüne kayıt ve
+4. FFmpeg kurulu değilse paket yöneticisi ile otomatik kurulum sorulur
+   (ayrıca "install_ffmpeg.sh" ile de kurulabilir).
+5. Masaüstüne "yt-dlp-gui.desktop" kısayolu, uygulama menüsüne kayıt ve
    ~/.local/bin/yt-dlp-gui başlatıcısı eklenir.
 
-3. HIZLI GÜNCELLEME (FORK ÜZERİNDEN)
+3. ÇOK DİLLİ ARAYÜZ VE KULLANIM KILAVUZU
+----------------------------------------
+- Sağ üst köşedeki 🌐 dil menüsünden 15 dil arasında anında geçiş yapabilirsiniz.
+- "?" düğmesi aktif dilde kısa Kullanım Kılavuzunu, "i" düğmesi ise yt-dlp ve
+  FFmpeg lisans/atıf bilgilerini gösterir.
+
+4. HIZLI GÜNCELLEME (FORK ÜZERİNDEN)
 ------------------------------------
 - Arayüz sağ üstündeki "Güncelleme Kontrolü" düğmesine basarak
   yeniufuklar-com/yt-dlp üzerindeki en son güncellemeleri git kurulu

@@ -800,7 +800,13 @@ def apply_zip_source_update(
             opener=opener,
         )
 
-        allowed_top = {"pyproject.toml", "LICENSE", "README.md"}
+        allowed_top = {
+            "pyproject.toml",
+            "LICENSE",
+            "README.md",
+            "README.yt-dlp.md",
+            "CHANGELOG.gui.md",
+        }
         with zipfile.ZipFile(tmp_zip, "r") as zf:
             members = zf.infolist()
             if not members:

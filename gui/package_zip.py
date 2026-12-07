@@ -101,9 +101,21 @@ def create_zip_package(
             f"{prefix}/KURULUM.txt",
             executable=False,
         )
+        _add_file_to_zip(
+            zf,
+            installer_dir / "install_ffmpeg.bat",
+            f"{prefix}/install_ffmpeg.bat",
+            executable=False,
+        )
+        _add_file_to_zip(
+            zf,
+            installer_dir / "install_ffmpeg.sh",
+            f"{prefix}/install_ffmpeg.sh",
+            executable=True,
+        )
 
-        # Kök metadata dosyaları
-        for top_file in ("pyproject.toml", "LICENSE", "README.md"):
+        # Kök metadata ve belge dosyaları
+        for top_file in ("pyproject.toml", "LICENSE", "README.md", "README.yt-dlp.md", "CHANGELOG.gui.md"):
             fpath = root / top_file
             if fpath.is_file():
                 _add_file_to_zip(zf, fpath, f"{prefix}/{top_file}")

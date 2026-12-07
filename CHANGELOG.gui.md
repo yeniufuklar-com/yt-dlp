@@ -1,0 +1,23 @@
+# Changelog — Yeni Ufuklar - YouTube İndirici
+
+All notable changes to the **Yeni Ufuklar - YouTube İndirici** desktop GUI fork (`yeniufuklar-com/yt-dlp`) are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
+
+## [2.0.0] - 2026-12-07
+
+### Added
+- **15-Language Live Internationalization (`gui/i18n.py`, `gui/locales/*.json`):** Added complete translations (187 UI keys) and instant live language switching for `tr`, `en`, `de`, `fr`, `ar`, `ru`, `fa`, `el`, `it`, `es`, `az`, `pt`, `zh`, `ja`, and `hi`, with OS locale auto-detection on first launch and persisted `config.language`.
+- **RTL Support:** Automatic right-aligned text and layout adjustments for Arabic (`ar`) and Persian (`fa`).
+- **Yeni Ufuklar Branding:** Prominent Turkish-flag red (`#E30A17`) **Yeni Ufuklar** brand title paired with localized subtitle in header, About dialog, window title, shortcuts, and installers.
+- **In-App Help & Attribution Dialogs:** Added **`?`** (How-To Guide viewer loading `gui/docs/HOWTO.<lang>.md`) and **`i`** (About & Open-Source Licenses dialog attributing `yt-dlp` Unlicense, `FFmpeg` LGPL/GPL, and `curl_cffi` MIT).
+- **Multilingual Documentation (`gui/docs/`):** Created `README.<lang>.md` and `HOWTO.<lang>.md` in all 15 supported languages, a new root `README.md` showcase, and preserved the original upstream yt-dlp documentation in `README.yt-dlp.md`.
+- **Automatic FFmpeg Installers:** Added standalone `gui/installer/install_ffmpeg.bat` (`winget` / portable `gyan.dev` fallback) and `gui/installer/install_ffmpeg.sh` (`apt-get`/`dnf`/`pacman`/`zypper`/`brew`), integrated optionally into `install_windows.bat` and `install_linux.sh` and bundled inside portable ZIP builds.
+
+### Changed
+- Upgraded `APP_VERSION` to `2.0.0`, updated `PillTabBar` with `set_labels()` dynamic width recalculation on language switch, updated `gui/build.py` to bundle `gui/locales` and `gui/docs`, updated `gui/updater.py` ZIP sync allowlist (`CHANGELOG.md`, `README.yt-dlp.md`), and updated GitHub Actions workflow title.
+
+## [1.3.x] - Prior GUI Milestones
+- **Unified Multi-Stage Progress Bar:** Weighted overall download progress (`%0–%100`) across video, multi-audio streams, and FFmpeg merge steps with active stage indicator (e.g. `2/4`).
+- **Browser Impersonation & Smart Subtitle Fallback:** Background `curl_cffi` provisioning, subtitle HTTP 429 sleep/retry spacing, missing-subtitle reporting, and optional free Google Translate `.srt` generation + FFmpeg soft-sub embedding.
+- **Multi-Audio Dubbing & Playlist Picker:** Checkbox pickers for dubbed audio tracks, searchable subtitles, individual playlist video selection, pause/resume download archive, queue, and 20-entry history.

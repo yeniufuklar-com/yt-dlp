@@ -45,7 +45,7 @@ BIN_DIR="$HOME/.local/bin"
 APP_DIR="$DATA_HOME/applications"
 
 echo "================================================"
-echo "  MCD YouTube İndirici - Linux Kurulumu"
+echo "  Yeni Ufuklar - YouTube İndirici - Linux Kurulumu"
 echo "================================================"
 
 if ! command -v python3 >/dev/null 2>&1; then
@@ -105,11 +105,18 @@ fi
 rm -rf "$INSTALL_DIR/yt_dlp" "$INSTALL_DIR/gui"
 cp -a "$SRC_DIR/yt_dlp" "$INSTALL_DIR/yt_dlp"
 cp -a "$SRC_DIR/gui" "$INSTALL_DIR/gui"
-for f in pyproject.toml LICENSE README.md; do
+for f in pyproject.toml LICENSE README.md README.yt-dlp.md CHANGELOG.gui.md; do
   if [ -f "$SRC_DIR/$f" ]; then
     cp -f "$SRC_DIR/$f" "$INSTALL_DIR/$f"
   fi
 done
+if [ -f "$SRC_DIR/install_ffmpeg.sh" ]; then
+  cp -f "$SRC_DIR/install_ffmpeg.sh" "$INSTALL_DIR/install_ffmpeg.sh"
+  chmod +x "$INSTALL_DIR/install_ffmpeg.sh"
+elif [ -f "$SRC_DIR/gui/installer/install_ffmpeg.sh" ]; then
+  cp -f "$SRC_DIR/gui/installer/install_ffmpeg.sh" "$INSTALL_DIR/install_ffmpeg.sh"
+  chmod +x "$INSTALL_DIR/install_ffmpeg.sh"
+fi
 
 if [ -n "$CONFIG_BACKUP" ] && [ -f "$CONFIG_BACKUP" ]; then
   cp -f "$CONFIG_BACKUP" "$INSTALL_DIR/gui/config.json"
@@ -156,8 +163,8 @@ chmod +x "$INSTALL_DIR/update.sh"
 
 DESKTOP_CONTENT="[Desktop Entry]
 Type=Application
-Name=MCD YouTube İndirici
-Comment=MCD YouTube İndirici (yt-dlp Grafik Arayüzü)
+Name=Yeni Ufuklar - YouTube İndirici
+Comment=Yeni Ufuklar - YouTube İndirici (yt-dlp Grafik Arayüzü)
 Exec=$BIN_DIR/yt-dlp-gui
 Icon=multimedia-video-player
 Terminal=false
@@ -206,6 +213,19 @@ echo "Güncelleme için : Uygulama içindeki 'Güncelleme Kontrolü' veya $INSTA
 
 if ! command -v ffmpeg >/dev/null 2>&1 && [ ! -f "$INSTALL_DIR/ffmpeg/ffmpeg" ]; then
   echo
-  echo "[BİLGİ] Sistemde ffmpeg bulunamadı. Yüksek çözünürlük birleştirme ve MP3/WAV/FLAC için kurun:"
-  echo "  Ubuntu/Debian: sudo apt install ffmpeg"
+  echo "[BİLGİ] Sistemde ffmpeg bulunamadı. Yüksek çözünürlük birleştirme ve MP3/WAV/FLAC için gereklidir."
+  if [ -t 0 ] && [ -x "$INSTALL_DIR/install_ffmpeg.sh" ]; then
+    read -r -p "FFmpeg şimdi otomatik kurulsun mu? [e/H]: " FF_ANS
+    case "$FF_ANS" in
+      [EeYy]*)
+        "$INSTALL_DIR/install_ffmpeg.sh" --auto || true
+        ;;
+      *)
+        echo "  Daha sonra kurmak için: $INSTALL_DIR/install_ffmpeg.sh"
+        ;;
+    esac
+  else
+    echo "  Otomatik kurulum için: $INSTALL_DIR/install_ffmpeg.sh"
+    echo "  Ubuntu/Debian      : sudo apt install ffmpeg"
+  fi
 fi

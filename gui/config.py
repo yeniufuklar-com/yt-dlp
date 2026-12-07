@@ -94,6 +94,7 @@ class AppConfig:
     cookies_browser: str = "none"
     show_advanced: bool = False
     overwrite_existing: bool = False
+    language: str = ""
 
     def normalized(self) -> "AppConfig":
         """Geçersiz veya eksik alanları güvenli varsayılanlarla düzeltir."""
@@ -108,6 +109,12 @@ class AppConfig:
         audio_format = self.audio_format if self.audio_format in ("mp3", "m4a", "opus", "wav", "flac") else "mp3"
         sub_langs = (self.sub_langs or "tr,en").strip() or "tr,en"
         cookies_browser = self.cookies_browser if self.cookies_browser in VALID_BROWSERS else "none"
+        raw_lang = (self.language or "").strip().lower()
+        language = (
+            raw_lang
+            if raw_lang in ("tr", "en", "de", "fr", "ar", "ru", "fa", "el", "it", "es", "az", "pt", "zh", "ja", "hi")
+            else ""
+        )
         return AppConfig(
             download_dir=download_dir,
             mode=mode,
@@ -125,6 +132,7 @@ class AppConfig:
             cookies_browser=cookies_browser,
             show_advanced=bool(self.show_advanced),
             overwrite_existing=bool(self.overwrite_existing),
+            language=language,
         )
 
 
@@ -154,6 +162,7 @@ def load_config(config_path: Path | None = None) -> AppConfig:
             cookies_browser=str(raw.get("cookies_browser", "none")),
             show_advanced=bool(raw.get("show_advanced", False)),
             overwrite_existing=bool(raw.get("overwrite_existing", False)),
+            language=str(raw.get("language", "")),
         ).normalized()
     except (OSError, ValueError, TypeError):
         return AppConfig().normalized()

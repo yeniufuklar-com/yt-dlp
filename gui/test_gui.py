@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -20,7 +21,16 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from gui import APP_VERSION  # noqa: E402
+from gui import APP_NAME, APP_VERSION, BRAND_NAME, BRAND_RED  # noqa: E402
+from gui.i18n import (  # noqa: E402
+    SUPPORTED_LANGUAGES,
+    get_doc_path,
+    get_language,
+    is_rtl,
+    load_locale,
+    set_language,
+    t,
+)
 from gui.backend import (  # noqa: E402
     DownloadRequest,
     _DownloadProgressTracker,
@@ -1506,8 +1516,8 @@ class UpdaterTests(unittest.TestCase):
         decoded = base64.b64decode(encoded).decode("utf-16-le")
         self.assertEqual(decoded, ps_script)
         self.assertIn("UTF8", decoded)
-        self.assertIn(r"D:\Apps\yt-dlp\MCD YouTube İndirici.lnk", decoded)
-        self.assertIn(r"D:\Users\Master\Desktop\MCD YouTube İndirici.lnk", decoded)
+        self.assertIn(r"D:\Apps\yt-dlp\Yeni Ufuklar - YouTube İndirici.lnk", decoded)
+        self.assertIn(r"D:\Users\Master\Desktop\Yeni Ufuklar - YouTube İndirici.lnk", decoded)
         self.assertIn(r"D:\Apps\yt-dlp\.venv\Scripts\pythonw.exe", decoded)
         self.assertIn("-m gui", decoded)
 
@@ -1516,8 +1526,8 @@ class UpdaterTests(unittest.TestCase):
             Path(r"D:\Apps\yt-dlp"),
         )
         self.assertNotIn("\r\r\n", vbs_code)
-        self.assertIn(r"D:\Apps\yt-dlp\MCD YouTube İndirici.lnk", vbs_code)
-        self.assertIn(r"D:\Users\Master\Desktop\MCD YouTube İndirici.lnk", vbs_code)
+        self.assertIn(r"D:\Apps\yt-dlp\Yeni Ufuklar - YouTube İndirici.lnk", vbs_code)
+        self.assertIn(r"D:\Users\Master\Desktop\Yeni Ufuklar - YouTube İndirici.lnk", vbs_code)
         self.assertIn("wscript.exe", vbs_code)
         self.assertIn("//B", vbs_code)
         self.assertNotIn("&H0130", vbs_code)
@@ -1530,7 +1540,7 @@ class UpdaterTests(unittest.TestCase):
         win_script = win_bytes.decode("utf-8")
         self.assertIn("set /p", win_script)
         self.assertIn(r"gui\win_shortcut.py", win_script)
-        self.assertIn("MCD YouTube", win_script)
+        self.assertIn("Yeni Ufuklar", win_script)
         self.assertLess(win_script.index(r"gui\win_shortcut.py"), win_script.index("-m pip install"))
         self.assertNotIn("powershell -noprofile", win_script.lower())
 
@@ -1538,7 +1548,7 @@ class UpdaterTests(unittest.TestCase):
         self.assertIn("read -r -p", linux_script)
         self.assertIn("xdg-user-dir DESKTOP", linux_script)
         self.assertIn("Masaüstü", linux_script)
-        self.assertIn("Name=MCD YouTube İndirici", linux_script)
+        self.assertIn("Name=Yeni Ufuklar - YouTube İndirici", linux_script)
         self.assertIn("yt-dlp-gui.desktop", linux_script)
 
     def test_subtitle_srt_parse_format_and_google_translate_with_split_fallback(self) -> None:
@@ -1680,6 +1690,80 @@ class UpdaterTests(unittest.TestCase):
             called_cmd = mock_run.call_args[0][0]
             self.assertIn("pip", called_cmd)
             self.assertTrue(any("curl-cffi" in arg for arg in called_cmd))
+
+
+    def test_i18n_all_15_locales_complete_and_valid(self) -> None:
+        self.assertEqual(BRAND_NAME, "Yeni Ufuklar")
+        self.assertEqual(BRAND_RED, "#E30A17")
+        self.assertEqual(APP_NAME, "Yeni Ufuklar - YouTube İndirici")
+        self.assertEqual(len(SUPPORTED_LANGUAGES), 15)
+
+        tr_data = load_locale("tr")
+        expected_keys = set(tr_data.keys())
+        self.assertGreaterEqual(len(expected_keys), 180)
+        tr_placeholders = {
+            k: set(re.findall(r"\{([a-zA-Z0-9_]+)\}", v))
+            for k, v in tr_data.items()
+        }
+
+        prev_lang = get_language()
+        try:
+            for code, _name in SUPPORTED_LANGUAGES:
+                loc = load_locale(code)
+                self.assertEqual(set(loc.keys()), expected_keys, f"Key mismatch in locale {code}")
+                for k, v in loc.items():
+                    self.assertTrue(isinstance(v, str) and v.strip(), f"Empty value for {code}.{k}")
+                    ph = set(re.findall(r"\{([a-zA-Z0-9_]+)\}", v))
+                    self.assertEqual(ph, tr_placeholders[k], f"Placeholder mismatch for {code}.{k}")
+                set_language(code)
+                self.assertEqual(get_language(), code)
+                self.assertIn(APP_VERSION, t("app.version", version=APP_VERSION))
+                self.assertEqual(is_rtl(code), code in ("ar", "fa"))
+        finally:
+            set_language(prev_lang)
+
+    def test_multilingual_docs_all_15_languages_present(self) -> None:
+        self.assertTrue((REPO_ROOT / "README.yt-dlp.md").is_file())
+        self.assertGreater((REPO_ROOT / "README.yt-dlp.md").stat().st_size, 10000)
+        self.assertTrue((REPO_ROOT / "CHANGELOG.gui.md").is_file())
+        self.assertIn("2.0.0", (REPO_ROOT / "CHANGELOG.gui.md").read_text(encoding="utf-8"))
+        root_readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("Yeni Ufuklar", root_readme)
+        self.assertIn("README.yt-dlp.md", root_readme)
+
+        for code, _name in SUPPORTED_LANGUAGES:
+            readme_doc = REPO_ROOT / "gui" / "docs" / f"README.{code}.md"
+            howto_doc = REPO_ROOT / "gui" / "docs" / f"HOWTO.{code}.md"
+            self.assertTrue(readme_doc.is_file(), f"Missing {readme_doc}")
+            self.assertTrue(howto_doc.is_file(), f"Missing {howto_doc}")
+            self.assertGreater(readme_doc.stat().st_size, 200)
+            self.assertGreater(howto_doc.stat().st_size, 200)
+            resolved_howto = get_doc_path("HOWTO", code)
+            resolved_readme = get_doc_path("README", code)
+            self.assertEqual(resolved_howto, howto_doc)
+            self.assertEqual(resolved_readme, readme_doc)
+
+    def test_ffmpeg_installer_scripts_and_zip_bundle(self) -> None:
+        ff_bat = REPO_ROOT / "gui" / "installer" / "install_ffmpeg.bat"
+        ff_bat_bytes = ff_bat.read_bytes()
+        self.assertIn(b"\r\n", ff_bat_bytes)
+        self.assertNotIn(b"\n", ff_bat_bytes.replace(b"\r\n", b""))
+        self.assertIn("Gyan.FFmpeg", ff_bat_bytes.decode("utf-8"))
+
+        ff_sh = REPO_ROOT / "gui" / "installer" / "install_ffmpeg.sh"
+        self.assertTrue(ff_sh.is_file())
+        self.assertIn("apt-get", ff_sh.read_text(encoding="utf-8"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            zip_path = create_zip_package(output_path=Path(tmp) / "test-ffmpeg-bundle.zip", repo_root=REPO_ROOT)
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                names = set(zf.namelist())
+                self.assertIn("yt-dlp-gui/install_ffmpeg.bat", names)
+                self.assertIn("yt-dlp-gui/install_ffmpeg.sh", names)
+                self.assertIn("yt-dlp-gui/CHANGELOG.gui.md", names)
+                self.assertIn("yt-dlp-gui/README.yt-dlp.md", names)
+                self.assertIn("yt-dlp-gui/gui/locales/tr.json", names)
+                self.assertIn("yt-dlp-gui/gui/docs/HOWTO.en.md", names)
 
 
 if __name__ == "__main__":

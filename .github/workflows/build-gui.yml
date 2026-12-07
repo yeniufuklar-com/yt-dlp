@@ -1,4 +1,4 @@
-name: Build Portable GUI
+name: Build Portable GUI (Yeni Ufuklar)
 
 on:
   workflow_dispatch:

@@ -81,6 +81,10 @@ def main(argv: list[str] | None = None) -> int:
     ]
     if importlib.util.find_spec("curl_cffi") is not None:
         cmd.extend(["--collect-all", "curl_cffi"])
+    for folder_name in ("locales", "docs"):
+        sub_dir = gui_dir / folder_name
+        if sub_dir.is_dir():
+            cmd.extend(["--add-data", f"{sub_dir}{os.pathsep}gui/{folder_name}"])
 
     if args.ffmpeg_dir is not None:
         ffmpeg_dir = args.ffmpeg_dir.resolve()

@@ -3,7 +3,7 @@ setlocal enabledelayedexpansion
 chcp 65001 >nul
 
 echo ================================================
-echo   MCD YouTube Indirici - Windows Kurulumu
+echo   Yeni Ufuklar - YouTube Indirici - Windows Kurulumu
 echo ================================================
 echo.
 
@@ -87,6 +87,13 @@ if /I not "%SRC_DIR%"=="!INSTALL_DIR!" (
     if exist "%SRC_DIR%\pyproject.toml" copy /Y "%SRC_DIR%\pyproject.toml" "!INSTALL_DIR!\pyproject.toml" >nul
     if exist "%SRC_DIR%\LICENSE" copy /Y "%SRC_DIR%\LICENSE" "!INSTALL_DIR!\LICENSE" >nul
     if exist "%SRC_DIR%\README.md" copy /Y "%SRC_DIR%\README.md" "!INSTALL_DIR!\README.md" >nul
+    if exist "%SRC_DIR%\README.yt-dlp.md" copy /Y "%SRC_DIR%\README.yt-dlp.md" "!INSTALL_DIR!\README.yt-dlp.md" >nul
+    if exist "%SRC_DIR%\CHANGELOG.gui.md" copy /Y "%SRC_DIR%\CHANGELOG.gui.md" "!INSTALL_DIR!\CHANGELOG.gui.md" >nul
+    if exist "%SRC_DIR%\install_ffmpeg.bat" (
+        copy /Y "%SRC_DIR%\install_ffmpeg.bat" "!INSTALL_DIR!\install_ffmpeg.bat" >nul
+    ) else if exist "%SRC_DIR%\gui\installer\install_ffmpeg.bat" (
+        copy /Y "%SRC_DIR%\gui\installer\install_ffmpeg.bat" "!INSTALL_DIR!\install_ffmpeg.bat" >nul
+    )
 
     if defined CONFIG_BACKUP (
         if exist "!CONFIG_BACKUP!" (
@@ -133,7 +140,7 @@ if exist "!VENV_PY!" (
 echo.
 echo Kurulum tamamlandi!
 echo Kurulum klasoru : !INSTALL_DIR!
-echo Yedek kisayol   : !INSTALL_DIR!\MCD YouTube Indirici.lnk
+echo Yedek kisayol   : !INSTALL_DIR!\Yeni Ufuklar - YouTube Indirici.lnk
 echo Alternatif      : !INSTALL_DIR!\yt-dlp-gui.bat
 echo Guncellemek icin arayuzdeki "Guncelleme Kontrolu" dugmesine basabilir veya update.bat calistirabilirsiniz.
 
@@ -141,9 +148,15 @@ where ffmpeg >nul 2>&1
 if not %errorlevel%==0 (
     if not exist "!INSTALL_DIR!\ffmpeg\ffmpeg.exe" (
         echo.
-        echo [BILGI] FFmpeg bulunamadi. Yuksek cozunurluk birlestirme ve MP3/WAV/FLAC icin:
-        echo   winget install -e --id Gyan.FFmpeg
-        echo veya ffmpeg.exe dosyasini "!INSTALL_DIR!\ffmpeg\" klasorune koyabilirsiniz.
+        echo [BILGI] FFmpeg bulunamadi. Yuksek cozunurluk birlestirme, altyazi gomme ve MP3/WAV/FLAC icin gereklidir.
+        set "INSTALL_FF=E"
+        set /p "INSTALL_FF=FFmpeg simdi otomatik kurulsun mu? [E/h]: "
+        if /I "!INSTALL_FF!"=="E" (
+            if exist "!INSTALL_DIR!\install_ffmpeg.bat" call "!INSTALL_DIR!\install_ffmpeg.bat" --auto
+        ) else (
+            echo   Daha sonra "!INSTALL_DIR!\install_ffmpeg.bat" betigini calistirabilir veya:
+            echo   winget install -e --id Gyan.FFmpeg
+        )
     )
 )
 

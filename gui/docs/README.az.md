@@ -14,6 +14,7 @@
 - **Pleylist və Tarixçə:** Video seçici, fasilə/davam et arxivi, növbə və son 20 yükləmə tarixçəsi.
 - **Əlavə Alətlər:** Zaman aralığı kəsmə (`DD:SS`), SponsorBlock, metadata/qapaq, brauzer kukiləri və `curl_cffi`.
 - **15 Dilli Canlı İnterfeys:** Yenidən başlatmadan dərhal dil dəyişimi.
+- **v2.1.0 Yenilikləri:** Canlı **+ Növbəyə əlavə et** və **Toplu Əlavə (.txt)**, **JS (Deno/Node)** tanıma/qurma, **Altyazı / Qapaq** rejimi, **Bölümlərə ayır**, qapaq önbaxışı, **🌙/☀️ Tünd mövzu**, fayl adı şablonu, sürət limiti, Proksi və bildiriş.
 
 ## Sürətli Quraşdırma
 

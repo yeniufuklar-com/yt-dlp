@@ -13,8 +13,8 @@ Her iki kurulum da Masaüstüne kısayol ekler ve FFmpeg yoksa otomatik kurulum 
    veya PowerShell: winget install -e --id Python.Python.3.12).
 3. "install_windows.bat" dosyasına çift tıklayın.
 4. Kurulum klasörü sorulur (Enter ile varsayılan: %LOCALAPPDATA%\yt-dlp-gui).
-5. FFmpeg kurulu değilse otomatik kurulum (winget / taşınabilir indirici) sunulur.
-   İstediğiniz zaman "install_ffmpeg.bat" dosyasını da ayrıca çalıştırabilirsiniz.
+5. FFmpeg veya Deno kurulu değilse otomatik kurulum (winget / taşınabilir indirici) sunulur.
+   İstediğiniz zaman "install_ffmpeg.bat" ve "install_deno.bat" betiklerini çalıştırabilirsiniz.
 6. Masaüstüne (D: gibi başka sürücüye taşınmış olsa dahi) ve Başlat Menüsüne
    "Yeni Ufuklar - Medya İndirici" kısayolu oluşturulur.
    (Desteklenen 1.700+ site listesi supportedsites.md dosyasındadır.)

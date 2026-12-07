@@ -14,6 +14,7 @@
 - **Playlist, Coda e Cronologia:** Selezione video con caselle, pausa/riprendi con archivio e ultimi 20 download.
 - **Strumenti avanzati:** Ritaglio intervallo (`MM:SS`), SponsorBlock, copertina/metadati, cookie del browser e `curl_cffi`.
 - **Interfaccia in 15 lingue:** Cambio immediato senza riavvio.
+- **Novità in v2.1.0:** **+ Aggiungi in coda** e **Aggiungi elenco (.txt)**, rilevamento/installazione **JS (Deno/Node)**, modalità **Sottotitoli / Cover**, **Dividi per capitoli**, anteprima copertina, **🌙/☀️ Tema scuro**, modelli nome, limite velocità, Proxy e notifica.
 
 ## Installazione rapida
 

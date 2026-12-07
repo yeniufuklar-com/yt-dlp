@@ -72,6 +72,8 @@ def get_config_path() -> Path:
 
 
 VALID_BROWSERS = ("none", "chrome", "edge", "firefox", "brave", "opera", "vivaldi")
+VALID_THEMES = ("light", "dark")
+VALID_FILENAME_TEMPLATES = ("title", "uploader_title", "date_title", "index_title")
 
 
 @dataclass
@@ -95,11 +97,18 @@ class AppConfig:
     show_advanced: bool = False
     overwrite_existing: bool = False
     language: str = ""
+    theme: str = "light"
+    create_subfolder: bool = True
+    filename_template: str = "title"
+    split_chapters: bool = False
+    rate_limit: str = ""
+    proxy: str = ""
+    notify_on_complete: bool = True
 
     def normalized(self) -> "AppConfig":
         """Geçersiz veya eksik alanları güvenli varsayılanlarla düzeltir."""
         download_dir = self.download_dir or str(get_default_download_dir())
-        mode = self.mode if self.mode in ("video", "audio") else "video"
+        mode = self.mode if self.mode in ("video", "audio", "subs_only") else "video"
         video_quality = (
             self.video_quality
             if self.video_quality == "best" or (isinstance(self.video_quality, str) and self.video_quality.isdigit())
@@ -115,6 +124,12 @@ class AppConfig:
             if raw_lang in ("tr", "en", "de", "fr", "ar", "ru", "fa", "el", "it", "es", "az", "pt", "zh", "ja", "hi")
             else ""
         )
+        theme = self.theme if self.theme in VALID_THEMES else "light"
+        filename_template = (
+            self.filename_template if self.filename_template in VALID_FILENAME_TEMPLATES else "title"
+        )
+        rate_limit = (self.rate_limit or "").strip() if isinstance(self.rate_limit, str) else ""
+        proxy = (self.proxy or "").strip() if isinstance(self.proxy, str) else ""
         return AppConfig(
             download_dir=download_dir,
             mode=mode,
@@ -133,6 +148,13 @@ class AppConfig:
             show_advanced=bool(self.show_advanced),
             overwrite_existing=bool(self.overwrite_existing),
             language=language,
+            theme=theme,
+            create_subfolder=bool(self.create_subfolder),
+            filename_template=filename_template,
+            split_chapters=bool(self.split_chapters),
+            rate_limit=rate_limit,
+            proxy=proxy,
+            notify_on_complete=bool(self.notify_on_complete),
         )
 
 
@@ -163,6 +185,13 @@ def load_config(config_path: Path | None = None) -> AppConfig:
             show_advanced=bool(raw.get("show_advanced", False)),
             overwrite_existing=bool(raw.get("overwrite_existing", False)),
             language=str(raw.get("language", "")),
+            theme=str(raw.get("theme", "light")),
+            create_subfolder=bool(raw.get("create_subfolder", True)),
+            filename_template=str(raw.get("filename_template", "title")),
+            split_chapters=bool(raw.get("split_chapters", False)),
+            rate_limit=str(raw.get("rate_limit", "")),
+            proxy=str(raw.get("proxy", "")),
+            notify_on_complete=bool(raw.get("notify_on_complete", True)),
         ).normalized()
     except (OSError, ValueError, TypeError):
         return AppConfig().normalized()

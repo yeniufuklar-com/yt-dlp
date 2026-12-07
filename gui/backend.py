@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import re
+import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -123,6 +125,8 @@ class VideoInfo:
     playlist_entries: list[PlaylistItem] = field(default_factory=list)
     audio_tracks: list[AudioTrack] = field(default_factory=list)
     subtitle_tracks: list[SubtitleTrack] = field(default_factory=list)
+    thumbnail_url: str = ""
+    chapters_count: int = 0
 
 
 @dataclass
@@ -131,7 +135,7 @@ class DownloadRequest:
 
     url: str
     output_dir: str
-    mode: str = "video"  # "video" | "audio"
+    mode: str = "video"  # "video" | "audio" | "subs_only"
     video_quality: str = "best"  # "best" veya "2160", "1080", "720", ...
     video_format: str = "mp4"  # "mp4" | "mkv" | "webm" | "original"
     audio_format: str = "mp3"  # "mp3" | "m4a" | "opus" | "wav" | "flac"
@@ -150,6 +154,12 @@ class DownloadRequest:
     audio_language: str = "auto"
     audio_languages: list[str] = field(default_factory=list)
     overwrite_existing: bool = False
+    split_chapters: bool = False
+    create_subfolder: bool = True
+    filename_template: str = "title"
+    rate_limit: str = ""
+    proxy: str = ""
+    js_runtime: tuple[str, str] | None = None
 
 
 class GuiLogger:
@@ -564,12 +574,68 @@ def count_archive_entries(archive_file: str | Path | None) -> int:
 MEDIA_FILE_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".m4a", ".mp3", ".opus", ".wav", ".flac"}
 
 
-def find_existing_single_video_files(output_dir: str, title: str) -> list[Path]:
-    """Tekil video için hedef alt klasörde daha önce indirilmiş medya dosyalarını bulur."""
+def _build_filename_stem(template_key: str, download_playlist: bool) -> str:
+    key = (template_key or "title").strip()
+    if key == "uploader_title":
+        stem = "%(uploader,channel|Unknown).40s - %(title).70s"
+    elif key == "date_title":
+        stem = "%(upload_date>%Y-%m-%d,release_date>%Y-%m-%d|)s%(upload_date& - |)s%(title).75s"
+    elif key == "index_title":
+        return "%(playlist_index,autonumber)02d - %(title).80s"
+    else:
+        stem = "%(title).80s"
+
+    if download_playlist:
+        return f"%(playlist_index&{{:02d}} - |)s{stem}"
+    return stem
+
+
+def _build_outtmpl_str(req: DownloadRequest) -> str:
+    base_dir = Path(req.output_dir)
+    stem = _build_filename_stem(req.filename_template, req.download_playlist)
+    filename = f"{stem}.%(ext)s"
+    if req.create_subfolder:
+        subfolder = "%(playlist_title,title).80s" if req.download_playlist else "%(title).80s"
+        return str(base_dir / subfolder / filename)
+    return str(base_dir / filename)
+
+
+def parse_rate_limit(raw: str) -> int | None:
+    """Kullanıcının hız sınırı girdisini (ör. '2M', '500K', '5 MB/s') bayt/sn değerine çevirir."""
+    text = (raw or "").strip().lower()
+    if not text or text in ("0", "none", "unlimited", "sınırsız", "limitsiz"):
+        return None
+    cleaned = re.sub(r"(\s|/s$|ps$|/sn$)", "", text).strip()
+    m = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*([km]?b?)", cleaned)
+    if not m:
+        raise ValueError(f"Geçersiz hız sınırı: '{raw}'. Örnek: 500K, 2M, 5M")
+    val = float(m.group(1).replace(",", "."))
+    if val <= 0:
+        return None
+    unit = m.group(2)
+    if unit.startswith("k"):
+        return max(1024, int(val * 1024))
+    if unit.startswith("m"):
+        return max(1024, int(val * 1024 * 1024))
+    if val <= 1000:
+        return max(1024, int(val * 1024 * 1024))
+    return max(1024, int(val))
+
+
+def find_existing_single_video_files(
+    output_dir: str,
+    title: str,
+    create_subfolder: bool = True,
+) -> list[Path]:
+    """Tekil video için hedef konumda daha önce indirilmiş medya dosyalarını bulur."""
     clean_title = (title or "").strip()
     if not clean_title or not output_dir:
         return []
-    outtmpl = str(Path(output_dir) / "%(title).80s" / "%(title).80s.%(ext)s")
+    outtmpl = (
+        str(Path(output_dir) / "%(title).80s" / "%(title).80s.%(ext)s")
+        if create_subfolder
+        else str(Path(output_dir) / "%(title).80s.%(ext)s")
+    )
     try:
         ydl = YoutubeDL({"outtmpl": outtmpl, "windowsfilenames": True, "quiet": True, "no_warnings": True})
         prepared = Path(ydl.prepare_filename({"title": clean_title, "ext": "mp4"}))
@@ -579,9 +645,17 @@ def find_existing_single_video_files(output_dir: str, title: str) -> list[Path]:
     if not target_dir.is_dir():
         return []
     try:
+        if create_subfolder:
+            return sorted(
+                p for p in target_dir.iterdir()
+                if p.is_file() and p.suffix.lower() in MEDIA_FILE_EXTS
+            )
+        stem_lower = prepared.stem.lower()
         return sorted(
             p for p in target_dir.iterdir()
-            if p.is_file() and p.suffix.lower() in MEDIA_FILE_EXTS
+            if p.is_file()
+            and p.suffix.lower() in MEDIA_FILE_EXTS
+            and (p.stem.lower() == stem_lower or p.stem.lower().endswith(f" - {stem_lower}"))
         )
     except OSError:
         return []
@@ -690,20 +764,21 @@ def build_ydl_options(
         if start_sec is not None and end_sec is not None and start_sec >= end_sec:
             raise ValueError("Başlangıç zamanı bitiş zamanından küçük olmalıdır.")
 
-    if req.sponsorblock and not has_ffmpeg:
+    if req.sponsorblock and not has_ffmpeg and req.mode != "subs_only":
         raise RuntimeError("SponsorBlock ile bölüm kesme için FFmpeg gereklidir.")
 
-    if req.download_playlist:
-        outtmpl = str(
-            Path(req.output_dir)
-            / "%(playlist_title,title).80s"
-            / "%(playlist_index&{:02d} - |)s%(title).80s.%(ext)s"
-        )
+    if req.split_chapters and req.mode != "subs_only" and not has_ffmpeg:
+        raise RuntimeError("Bölümlere göre ayırma (Chapters) için FFmpeg gereklidir.")
+
+    default_tmpl = _build_outtmpl_str(req)
+    if req.split_chapters and req.mode != "subs_only":
+        chapter_tmpl = str(Path(default_tmpl).parent / "%(section_number)03d - %(section_title,title).80s.%(ext)s")
+        outtmpl_value: str | dict[str, str] = {"default": default_tmpl, "chapter": chapter_tmpl}
     else:
-        outtmpl = str(Path(req.output_dir) / "%(title).80s" / "%(title).80s.%(ext)s")
+        outtmpl_value = default_tmpl
 
     opts: dict[str, Any] = {
-        "outtmpl": outtmpl,
+        "outtmpl": outtmpl_value,
         "windowsfilenames": True,
         "continuedl": True,
         "noplaylist": not req.download_playlist,
@@ -715,11 +790,25 @@ def build_ydl_options(
         "fragment_retries": 3,
     }
 
-    if req.overwrite_existing:
+    limit_bytes = parse_rate_limit(req.rate_limit)
+    if limit_bytes is not None:
+        opts["ratelimit"] = limit_bytes
+
+    if req.proxy and req.proxy.strip():
+        opts["proxy"] = req.proxy.strip()
+
+    if req.js_runtime and req.js_runtime[0]:
+        rt_name, rt_path = req.js_runtime
+        opts["js_runtimes"] = {rt_name: {"path": rt_path} if rt_path else {}}
+
+    if req.mode != "subs_only":
+        if req.overwrite_existing:
+            opts["overwrites"] = True
+            opts["continuedl"] = False
+        elif req.download_archive and req.download_archive.strip():
+            opts["download_archive"] = req.download_archive.strip()
+    elif req.overwrite_existing:
         opts["overwrites"] = True
-        opts["continuedl"] = False
-    elif req.download_archive and req.download_archive.strip():
-        opts["download_archive"] = req.download_archive.strip()
 
     if req.download_playlist and req.playlist_items.strip():
         opts["playlist_items"] = req.playlist_items.strip()
@@ -744,7 +833,7 @@ def build_ydl_options(
 
     postprocessors: list[dict[str, Any]] = []
 
-    if req.sponsorblock:
+    if req.sponsorblock and req.mode != "subs_only":
         postprocessors.append({
             "key": "SponsorBlock",
             "categories": {"sponsor"},
@@ -760,7 +849,16 @@ def build_ydl_options(
             "force_keyframes": False,
         })
 
-    if req.mode == "audio":
+    if req.mode == "subs_only":
+        opts["skip_download"] = True
+        opts["writethumbnail"] = True
+        if has_ffmpeg:
+            postprocessors.append({
+                "key": "FFmpegThumbnailsConvertor",
+                "format": "jpg",
+                "when": "before_dl",
+            })
+    elif req.mode == "audio":
         lang_mode = (req.audio_language or "auto").strip()
         if lang_mode == "multi":
             first_lang = next((_sanitize_lang_code(x) for x in req.audio_languages if _sanitize_lang_code(x)), "")
@@ -844,7 +942,13 @@ def build_ydl_options(
                 "when": "post_process",
             })
 
-    if req.embed_metadata:
+    if req.split_chapters and req.mode != "subs_only" and has_ffmpeg:
+        postprocessors.append({
+            "key": "FFmpegSplitChapters",
+            "force_keyframes": False,
+        })
+
+    if req.embed_metadata and req.mode != "subs_only":
         opts["writethumbnail"] = True
         if has_ffmpeg:
             postprocessors.append({
@@ -879,6 +983,8 @@ def fetch_video_info(
     log_cb: Callable[[str], None] | None = None,
     cookies_browser: str = "none",
     include_playlist: bool = False,
+    proxy: str = "",
+    js_runtime: tuple[str, str] | None = None,
 ) -> VideoInfo:
     """Verilen URL'nin temel meta verilerini, mevcut çözünürlük ve akış formatlarını çeker."""
     if cancel_event.is_set():
@@ -895,6 +1001,11 @@ def fetch_video_info(
     }
     if cookies_browser and cookies_browser != "none":
         opts["cookiesfrombrowser"] = (cookies_browser, None, None, None)
+    if proxy and proxy.strip():
+        opts["proxy"] = proxy.strip()
+    if js_runtime and js_runtime[0]:
+        rt_name, rt_path = js_runtime
+        opts["js_runtimes"] = {rt_name: {"path": rt_path} if rt_path else {}}
 
     with YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
@@ -1048,6 +1159,17 @@ def fetch_video_info(
     )
     duration_str = format_duration(duration_val)
 
+    thumb_url = str(target_info.get("thumbnail") or info.get("thumbnail") or "").strip()
+    if not thumb_url:
+        thumbs = target_info.get("thumbnails") or info.get("thumbnails") or []
+        if isinstance(thumbs, list):
+            for th in reversed(thumbs):
+                if isinstance(th, dict) and str(th.get("url") or "").startswith(("http://", "https://")):
+                    thumb_url = str(th["url"]).strip()
+                    break
+    chapters_raw = target_info.get("chapters") or info.get("chapters") or []
+    chapters_count = len(chapters_raw) if isinstance(chapters_raw, list) else 0
+
     return VideoInfo(
         url=url,
         title=title,
@@ -1064,7 +1186,68 @@ def fetch_video_info(
         playlist_entries=playlist_entries,
         audio_tracks=audio_tracks,
         subtitle_tracks=subtitle_tracks,
+        thumbnail_url=thumb_url,
+        chapters_count=chapters_count,
     )
+
+
+def fetch_thumbnail_png_bytes(
+    thumbnail_url: str,
+    ffmpeg_location: str | None = None,
+    proxy: str = "",
+) -> bytes | None:
+    """Kapak resmini indirip Tkinter için 160x90 PNG baytına çevirir."""
+    url = (thumbnail_url or "").strip()
+    if not url.startswith(("http://", "https://")):
+        return None
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; YeniUfuklar/2.1)"},
+        )
+        if proxy and proxy.strip():
+            opener = urllib.request.build_opener(
+                urllib.request.ProxyHandler({"http": proxy.strip(), "https": proxy.strip()})
+            )
+            open_fn = opener.open
+        else:
+            open_fn = urllib.request.urlopen
+        with open_fn(req, timeout=8) as resp:
+            raw_bytes = resp.read(5 * 1024 * 1024)
+        if not raw_bytes:
+            return None
+        if ffmpeg_location:
+            creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+            proc = subprocess.run(
+                [
+                    str(ffmpeg_location),
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-i",
+                    "pipe:0",
+                    "-frames:v",
+                    "1",
+                    "-vf",
+                    "scale=160:90:force_original_aspect_ratio=decrease,pad=160:90:(ow-iw)/2:(oh-ih)/2:color=0x0F172A",
+                    "-f",
+                    "image2pipe",
+                    "-vcodec",
+                    "png",
+                    "pipe:1",
+                ],
+                input=raw_bytes,
+                capture_output=True,
+                timeout=6,
+                creationflags=creationflags,
+            )
+            if proc.returncode == 0 and proc.stdout.startswith(b"\x89PNG"):
+                return proc.stdout
+        if raw_bytes.startswith(b"\x89PNG"):
+            return raw_bytes
+    except Exception:
+        return None
+    return None
 
 
 class _DownloadProgressTracker:
@@ -1363,6 +1546,8 @@ class _DownloadProgressTracker:
             "Metadata": "Metadata ve bölümler ekleniyor...",
             "EmbedThumbnail": "Kapak resmi videoya gömülüyor...",
             "ModifyChapters": "SponsorBlock bölümleri kesiliyor...",
+            "SplitChapters": "Bölümlere ayrılıyor (FFmpeg)...",
+            "ThumbnailsConvertor": "Kapak resmi dönüştürülüyor...",
         }
         stage_label = stage_map.get(pp_norm, "FFmpeg ile son işlemler yapılıyor...")
 
@@ -1558,5 +1743,22 @@ def download_media(
             subtitle_report["downloaded_subs"] = resolved_subs
             subtitle_report["source_srt"] = str(src_srt) if src_srt else ""
             subtitle_report["fallback_orig_lang"] = fallback_orig or ""
+
+        if not last_filepath:
+            if ydl.downloaded_subtitles:
+                first_sub = next(iter(ydl.downloaded_subtitles.values()), "")
+                if first_sub:
+                    p = Path(first_sub)
+                    srt_alt = p.with_suffix(".srt")
+                    last_filepath = str(srt_alt if srt_alt.is_file() else p)
+            if not last_filepath and ydl.last_info_dict:
+                try:
+                    prepared = Path(ydl.prepare_filename(ydl.last_info_dict))
+                    if prepared.parent.is_dir():
+                        last_filepath = str(prepared.parent)
+                except Exception:
+                    pass
+            if not last_filepath:
+                last_filepath = req.output_dir
 
     return last_filepath

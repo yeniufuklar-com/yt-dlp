@@ -6,6 +6,7 @@ import collections
 import ctypes
 import os
 import queue
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -38,11 +39,13 @@ from gui.backend import (
     compute_archive_path,
     count_archive_entries,
     download_media,
+    fetch_thumbnail_png_bytes,
     fetch_video_info,
     find_existing_single_video_files,
     format_bytes,
     format_playlist_range,
     parse_playlist_range,
+    parse_rate_limit,
     translate_error,
 )
 from gui.config import (
@@ -62,6 +65,7 @@ from gui.history import (
     load_history,
     upsert_history_entry,
 )
+from gui.js_runtime import find_js_runtime, install_portable_deno
 from gui.subtitle_translate import (
     download_temp_source_srt,
     embed_additional_subtitles_ffmpeg,
@@ -98,6 +102,68 @@ WARNING_AMBER = "#B45309"
 WARNING_BG = "#FEF3C7"
 NEUTRAL_BTN = "#E5E7EB"
 NEUTRAL_BTN_HOVER = "#D1D5DB"
+
+THEME_PALETTES: dict[str, dict[str, str]] = {
+    "light": {
+        "bg_window": "#F5F7FA",
+        "bg_card": "#FFFFFF",
+        "border_card": "#E2E8F0",
+        "text_primary": "#1F2937",
+        "text_secondary": "#6B7280",
+        "accent_blue": "#2563EB",
+        "accent_blue_hover": "#1D4ED8",
+        "neutral_btn": "#E5E7EB",
+        "neutral_btn_hover": "#D1D5DB",
+        "entry_bg": "#FFFFFF",
+        "pill_trough": "#E9EEF5",
+        "pill_border": "#CBD5E1",
+        "pill_hover": "#DCE5F0",
+        "pill_fg": "#475569",
+        "pill_hover_fg": "#1E293B",
+        "success_bg": "#DCFCE7",
+        "success_fg": "#15803D",
+        "warning_bg": "#FEF3C7",
+        "warning_fg": "#B45309",
+        "tree_bg": "#FFFFFF",
+        "attr_bg": "#F8FAFC",
+    },
+    "dark": {
+        "bg_window": "#0F172A",
+        "bg_card": "#1E293B",
+        "border_card": "#334155",
+        "text_primary": "#F1F5F9",
+        "text_secondary": "#94A3B8",
+        "accent_blue": "#3B82F6",
+        "accent_blue_hover": "#2563EB",
+        "neutral_btn": "#334155",
+        "neutral_btn_hover": "#475569",
+        "entry_bg": "#0F172A",
+        "pill_trough": "#1E293B",
+        "pill_border": "#334155",
+        "pill_hover": "#334155",
+        "pill_fg": "#CBD5E1",
+        "pill_hover_fg": "#FFFFFF",
+        "success_bg": "#14532D",
+        "success_fg": "#86EFAC",
+        "warning_bg": "#78350F",
+        "warning_fg": "#FDE68A",
+        "tree_bg": "#1E293B",
+        "attr_bg": "#0F172A",
+    },
+}
+
+
+def _get_filename_template_pairs() -> list[tuple[str, str]]:
+    return [
+        ("title", t("tpl.title")),
+        ("uploader_title", t("tpl.uploader_title")),
+        ("date_title", t("tpl.date_title")),
+        ("index_title", t("tpl.index_title")),
+    ]
+
+
+def _get_rate_limit_values() -> list[str]:
+    return [t("rate.unlimited"), "500K", "1M", "2M", "5M", "10M", "20M"]
 
 def _get_video_quality_pairs() -> list[tuple[str, str]]:
     return [
@@ -358,6 +424,11 @@ class PillTabBar(tk.Canvas):
         self.configure(width=self._total_w)
         self._redraw()
 
+    def set_theme(self, palette: dict[str, str]) -> None:
+        self._palette = palette
+        self.configure(bg=palette["bg_window"])
+        self._redraw()
+
     def select(self, key: str) -> None:
         if key != self._active_key:
             self._active_key = key
@@ -409,8 +480,9 @@ class PillTabBar(tk.Canvas):
 
     def _redraw(self) -> None:
         self.delete("all")
+        pal = getattr(self, "_palette", THEME_PALETTES["light"])
         # Dış kapsül çerçevesi
-        self._draw_pill(1, 1, self._total_w - 2, self._height - 2, fill="#E9EEF5", outline="#CBD5E1")
+        self._draw_pill(1, 1, self._total_w - 2, self._height - 2, fill=pal["pill_trough"], outline=pal["pill_border"])
 
         py0 = self._pad
         py1 = self._height - 1 - self._pad
@@ -419,15 +491,15 @@ class PillTabBar(tk.Canvas):
             is_selected = key == self._active_key
             is_hovered = key == self._hover_key
             if is_selected:
-                self._draw_pill(x0, py0, x1, py1, fill=ACCENT_BLUE, outline="#1D4ED8")
+                self._draw_pill(x0, py0, x1, py1, fill=pal["accent_blue"], outline=pal["accent_blue_hover"])
                 text_fg = "#FFFFFF"
                 font_use = self._active_font
             elif is_hovered:
-                self._draw_pill(x0, py0, x1, py1, fill="#DCE5F0", outline="")
-                text_fg = "#1E293B"
+                self._draw_pill(x0, py0, x1, py1, fill=pal["pill_hover"], outline="")
+                text_fg = pal["pill_hover_fg"]
                 font_use = self._inactive_font
             else:
-                text_fg = "#475569"
+                text_fg = pal["pill_fg"]
                 font_use = self._inactive_font
             self.create_text(
                 (x0 + x1) / 2.0,
@@ -447,10 +519,16 @@ class YtDlpGuiApp:
         initial_lang = self.config.language or detect_system_language()
         self.config.language = set_language(initial_lang)
         self.ffmpeg_path: Path | None = find_ffmpeg()
+        self.js_runtime: tuple[str, Path] | None = find_js_runtime()
 
         self._has_update_available = False
         self._latest_update_version = ""
         self._rtl_labels: list[ttk.Label] = []
+        self._card_outers: list[tk.Frame] = []
+        self._is_fetching_info = False
+        self._thumb_photo: tk.PhotoImage | None = None
+        self._current_thumb_url: str = ""
+        self._fetch_thread: threading.Thread | None = None
 
         self._event_queue: queue.Queue[tuple[str, Any]] = queue.Queue()
         self._cancel_event = threading.Event()
@@ -498,10 +576,10 @@ class YtDlpGuiApp:
     def _setup_window(self) -> None:
         self.root.title(f"{BRAND_NAME} - {t('app.subtitle')}")
         self.root.configure(bg=BG_WINDOW)
-        self.root.minsize(720, 580)
+        self.root.minsize(800, 620)
 
-        width = 760
-        height = 670
+        width = 840
+        height = 690
         if self.config.show_advanced:
             height += 120
         if self.config.show_log:
@@ -521,11 +599,13 @@ class YtDlpGuiApp:
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
     def _setup_styles(self) -> None:
+        self.root.configure(bg=THEME_PALETTES[self.config.theme]["bg_window"])
         style = ttk.Style(self.root)
         try:
             style.theme_use("clam")
         except tk.TclError:
             pass
+        self._ttk_style = style
 
         self.font_brand = tkfont.Font(family=self.ui_font_name, size=18, weight="bold")
         self.font_brand_sub = tkfont.Font(family=self.ui_font_name, size=13, weight="bold")
@@ -722,6 +802,12 @@ class YtDlpGuiApp:
         self.var_embed_metadata = tk.BooleanVar(value=self.config.embed_metadata)
         self.var_sponsorblock = tk.BooleanVar(value=self.config.sponsorblock)
         self.var_overwrite = tk.BooleanVar(value=self.config.overwrite_existing)
+        self.var_split_chapters = tk.BooleanVar(value=self.config.split_chapters)
+        self.var_create_subfolder = tk.BooleanVar(value=self.config.create_subfolder)
+        self.var_filename_tpl_label = tk.StringVar()
+        self.var_rate_limit = tk.StringVar(value=self.config.rate_limit or t("rate.unlimited"))
+        self.var_proxy = tk.StringVar(value=self.config.proxy)
+        self.var_notify_complete = tk.BooleanVar(value=self.config.notify_on_complete)
         self.var_browser_label = tk.StringVar()
         self.var_ui_lang_label = tk.StringVar()
         self.var_audio_lang_label = tk.StringVar(value=t("audio.auto"))
@@ -731,6 +817,9 @@ class YtDlpGuiApp:
 
         self._quality_label_to_key: dict[str, str] = {}
         self._format_label_to_key: dict[str, str] = {}
+        self._filename_tpl_label_to_key: dict[str, str] = {
+            lbl: key for key, lbl in _get_filename_template_pairs()
+        }
         self._audio_lang_label_to_key: dict[str, str] = {t("audio.auto"): "auto"}
         self._selected_audio_lang_key: str = "auto"
         self._sub_lang_label_to_key: dict[str, str] = {t("sub.none"): "none"}
@@ -750,6 +839,11 @@ class YtDlpGuiApp:
             self.var_embed_metadata,
             self.var_sponsorblock,
             self.var_overwrite,
+            self.var_split_chapters,
+            self.var_create_subfolder,
+            self.var_filename_tpl_label,
+            self.var_rate_limit,
+            self.var_proxy,
             self.var_browser_label,
             self.var_quality_label,
             self.var_format_label,
@@ -760,6 +854,7 @@ class YtDlpGuiApp:
 
     def _make_card(self, parent: ttk.Frame) -> ttk.Frame:
         outer = tk.Frame(parent, bg=BORDER_CARD, bd=0, highlightthickness=0)
+        self._card_outers.append(outer)
         inner = ttk.Frame(outer, style="Card.TFrame", padding=(14, 10))
         inner.pack(fill="both", expand=True, padx=1, pady=1)
         inner._outer_frame = outer  # type: ignore[attr-defined]
@@ -826,7 +921,16 @@ class YtDlpGuiApp:
             width=3,
             command=self._show_about_dialog,
         )
-        self.btn_about.pack(side="left", padx=(0, 6))
+        self.btn_about.pack(side="left", padx=(0, 4))
+
+        self.btn_theme = ttk.Button(
+            badge_col,
+            text="☀️" if self.config.theme == "dark" else "🌙",
+            style="Secondary.TButton",
+            width=3,
+            command=self._on_toggle_theme,
+        )
+        self.btn_theme.pack(side="left", padx=(0, 6))
 
         self.btn_update = ttk.Button(
             badge_col,
@@ -843,12 +947,27 @@ class YtDlpGuiApp:
             bg=SUCCESS_BG if ffmpeg_ok else WARNING_BG,
             fg=SUCCESS_GREEN if ffmpeg_ok else WARNING_AMBER,
             font=self.font_small,
-            padx=10,
+            padx=8,
             pady=4,
             cursor="hand2",
         )
-        self.lbl_ffmpeg_badge.pack(side="left")
+        self.lbl_ffmpeg_badge.pack(side="left", padx=(0, 5))
         self.lbl_ffmpeg_badge.bind("<Button-1>", lambda _e: self._show_ffmpeg_info())
+
+        js_ok = self.js_runtime is not None
+        js_name = self.js_runtime[0].capitalize() if self.js_runtime else ""
+        self.lbl_js_badge = tk.Label(
+            badge_col,
+            text=t("badge.js_ok", name=js_name) if js_ok else t("badge.js_missing"),
+            bg=SUCCESS_BG if js_ok else WARNING_BG,
+            fg=SUCCESS_GREEN if js_ok else WARNING_AMBER,
+            font=self.font_small,
+            padx=8,
+            pady=4,
+            cursor="hand2",
+        )
+        self.lbl_js_badge.pack(side="left")
+        self.lbl_js_badge.bind("<Button-1>", lambda _e: self._show_js_runtime_info())
 
         # 2. Sekmeler (Oval Hap Çubuğu: İndir | Geçmiş)
         tabs_wrapper = ttk.Frame(container, style="App.TFrame")
@@ -929,30 +1048,48 @@ class YtDlpGuiApp:
         self.btn_fetch = ttk.Button(
             url_row, text=t("btn.fetch"), style="Secondary.TButton", command=self._on_fetch_info
         )
-        self.btn_fetch.grid(row=0, column=3)
+        self.btn_fetch.grid(row=0, column=3, padx=(0, 6))
+
+        self.btn_batch_urls = ttk.Button(
+            url_row, text=t("btn.batch_urls"), style="Secondary.TButton", command=self._show_batch_url_dialog
+        )
+        self.btn_batch_urls.grid(row=0, column=4)
 
         preview_box = ttk.Frame(url_card, style="Card.TFrame")
         preview_box.grid(row=2, column=0, sticky="ew", pady=(8, 0))
-        preview_box.columnconfigure(0, weight=1)
+        preview_box.columnconfigure(1, weight=1)
+
+        self.lbl_thumb_preview = tk.Label(
+            preview_box,
+            bg="#0F172A",
+            bd=1,
+            relief="solid",
+            cursor="hand2",
+        )
+        self.lbl_thumb_preview.bind("<Button-1>", lambda _e: self._on_open_thumbnail_url())
+
+        preview_text_col = ttk.Frame(preview_box, style="Card.TFrame")
+        preview_text_col.grid(row=0, column=1, sticky="nsew")
+        preview_text_col.columnconfigure(0, weight=1)
 
         self.lbl_preview_title = ttk.Label(
-            preview_box,
+            preview_text_col,
             textvariable=self.var_preview_title,
             style="Muted.TLabel",
-            wraplength=670,
+            wraplength=580,
         )
         self.lbl_preview_title.grid(row=0, column=0, sticky="w")
 
         self.lbl_preview_meta = ttk.Label(
-            preview_box, textvariable=self.var_preview_meta, style="Muted.TLabel"
+            preview_text_col, textvariable=self.var_preview_meta, style="Muted.TLabel"
         )
         self.lbl_preview_meta.grid(row=1, column=0, sticky="w", pady=(2, 0))
 
         self.lbl_preview_formats = ttk.Label(
-            preview_box,
+            preview_text_col,
             textvariable=self.var_preview_formats,
             style="Muted.TLabel",
-            wraplength=670,
+            wraplength=580,
         )
         self.lbl_preview_formats.grid(row=2, column=0, sticky="w", pady=(2, 0))
 
@@ -987,7 +1124,17 @@ class YtDlpGuiApp:
             style="Card.TRadiobutton",
             command=self._on_mode_changed,
         )
-        self.rb_audio.grid(row=0, column=1)
+        self.rb_audio.grid(row=0, column=1, padx=(0, 16))
+
+        self.rb_subs_only = ttk.Radiobutton(
+            mode_row,
+            text=t("mode.subs_only"),
+            value="subs_only",
+            variable=self.var_mode,
+            style="Card.TRadiobutton",
+            command=self._on_mode_changed,
+        )
+        self.rb_subs_only.grid(row=0, column=2)
 
         self.lbl_quality = ttk.Label(settings_card, text=t("label.quality"), style="Card.TLabel")
         self.lbl_quality.grid(row=2, column=0, sticky="w", padx=(0, 10), pady=(0, 6))
@@ -1199,6 +1346,62 @@ class YtDlpGuiApp:
         )
         self.lbl_overwrite_hint.grid(row=3, column=1, sticky="w", pady=(6, 0))
 
+        # Satır 4: Bölümlere Ayır + Alt Klasör + Dosya Adı Şablonu
+        self.chk_split_chapters = ttk.Checkbutton(
+            self.advanced_card,
+            text=t("chk.split_chapters"),
+            variable=self.var_split_chapters,
+            style="Card.TCheckbutton",
+        )
+        self.chk_split_chapters.grid(row=4, column=0, sticky="w", pady=(6, 0), padx=(0, 10))
+
+        layout_right = ttk.Frame(self.advanced_card, style="Card.TFrame")
+        layout_right.grid(row=4, column=1, sticky="ew", pady=(6, 0))
+        self.chk_subfolder = ttk.Checkbutton(
+            layout_right,
+            text=t("chk.subfolder"),
+            variable=self.var_create_subfolder,
+            style="Card.TCheckbutton",
+        )
+        self.chk_subfolder.pack(side="left", padx=(0, 12))
+        self.lbl_filename_tpl = ttk.Label(layout_right, text=t("label.filename_tpl"), style="SmallCard.TLabel")
+        self.lbl_filename_tpl.pack(side="left", padx=(0, 4))
+        self.combo_filename_tpl = ttk.Combobox(
+            layout_right,
+            textvariable=self.var_filename_tpl_label,
+            values=[lbl for _, lbl in _get_filename_template_pairs()],
+            state="readonly",
+            width=18,
+        )
+        self.combo_filename_tpl.pack(side="left")
+
+        # Satır 5: Hız Sınırı + Proxy + Tamamlanma Bildirimi
+        net_left = ttk.Frame(self.advanced_card, style="Card.TFrame")
+        net_left.grid(row=5, column=0, sticky="w", pady=(6, 0), padx=(0, 10))
+        self.lbl_rate_limit = ttk.Label(net_left, text=t("label.rate_limit"), style="SmallCard.TLabel")
+        self.lbl_rate_limit.pack(side="left", padx=(0, 4))
+        self.combo_rate_limit = ttk.Combobox(
+            net_left,
+            textvariable=self.var_rate_limit,
+            values=_get_rate_limit_values(),
+            width=11,
+        )
+        self.combo_rate_limit.pack(side="left")
+
+        net_right = ttk.Frame(self.advanced_card, style="Card.TFrame")
+        net_right.grid(row=5, column=1, sticky="ew", pady=(6, 0))
+        self.lbl_proxy = ttk.Label(net_right, text=t("label.proxy"), style="SmallCard.TLabel")
+        self.lbl_proxy.pack(side="left", padx=(0, 4))
+        self.entry_proxy = ttk.Entry(net_right, textvariable=self.var_proxy, width=22)
+        self.entry_proxy.pack(side="left", padx=(0, 12))
+        self.chk_notify = ttk.Checkbutton(
+            net_right,
+            text=t("chk.notify"),
+            variable=self.var_notify_complete,
+            style="Card.TCheckbutton",
+        )
+        self.chk_notify.pack(side="left")
+
         # 2d. Eylem ve İlerleme Kartı
         progress_card = self._make_card(parent)
         progress_card._outer_frame.grid(row=4, column=0, sticky="ew", pady=(0, 6))  # type: ignore[attr-defined]
@@ -1255,13 +1458,20 @@ class YtDlpGuiApp:
             foreground=ACCENT_BLUE,
         )
         self.lbl_queue_info.grid(row=0, column=0, sticky="w")
+        self.btn_manage_queue = ttk.Button(
+            self.queue_row,
+            text=t("btn.manage_queue", count=0),
+            style="Secondary.TButton",
+            command=self._show_queue_manager_dialog,
+        )
+        self.btn_manage_queue.grid(row=0, column=1, sticky="e", padx=(8, 0))
         self.btn_clear_queue = ttk.Button(
             self.queue_row,
             text=t("btn.clear_queue"),
             style="Secondary.TButton",
             command=self._on_clear_queue,
         )
-        self.btn_clear_queue.grid(row=0, column=1, sticky="e", padx=(8, 0))
+        self.btn_clear_queue.grid(row=0, column=2, sticky="e", padx=(6, 0))
 
         # 2e. Açılır/Kapanır Ayrıntılı Günlük Çekmecesi
         log_bar = ttk.Frame(parent, style="App.TFrame")
@@ -1402,14 +1612,19 @@ class YtDlpGuiApp:
         self._add_tooltip(self.combo_ui_lang, lambda: t("tip.ui_lang"))
         self._add_tooltip(self.btn_howto, lambda: t("tip.howto"))
         self._add_tooltip(self.btn_about, lambda: t("tip.about"))
+        self._add_tooltip(self.btn_theme, lambda: t("tip.theme"))
         self._add_tooltip(self.btn_update, lambda: t("tip.update"))
         self._add_tooltip(self.lbl_ffmpeg_badge, lambda: t("tip.ffmpeg_badge"))
+        self._add_tooltip(self.lbl_js_badge, lambda: t("tip.js_badge"))
         self._add_tooltip(self.entry_url, lambda: t("tip.url"))
         self._add_tooltip(self.btn_paste, lambda: t("tip.paste"))
         self._add_tooltip(self.btn_clear_url, lambda: t("tip.clear_url"))
         self._add_tooltip(self.btn_fetch, lambda: t("tip.fetch"))
+        self._add_tooltip(self.btn_batch_urls, lambda: t("tip.batch_urls"))
+        self._add_tooltip(self.lbl_thumb_preview, lambda: t("tip.thumbnail"))
         self._add_tooltip(self.rb_video, lambda: t("tip.mode_video"))
         self._add_tooltip(self.rb_audio, lambda: t("tip.mode_audio"))
+        self._add_tooltip(self.rb_subs_only, lambda: t("tip.mode_subs_only"))
         self._add_tooltip(self.combo_quality, lambda: t("tip.quality"))
         self._add_tooltip(self.combo_format, lambda: t("tip.format"))
         self._add_tooltip(self.combo_audio_lang, lambda: t("tip.audio_lang"))
@@ -1430,9 +1645,16 @@ class YtDlpGuiApp:
         self._add_tooltip(self.chk_sponsorblock, lambda: t("tip.sponsorblock"))
         self._add_tooltip(self.combo_browser, lambda: t("tip.cookies"))
         self._add_tooltip(self.chk_overwrite, lambda: t("tip.overwrite"))
+        self._add_tooltip(self.chk_split_chapters, lambda: t("tip.split_chapters"))
+        self._add_tooltip(self.chk_subfolder, lambda: t("tip.subfolder"))
+        self._add_tooltip(self.combo_filename_tpl, lambda: t("tip.filename_tpl"))
+        self._add_tooltip(self.combo_rate_limit, lambda: t("tip.rate_limit"))
+        self._add_tooltip(self.entry_proxy, lambda: t("tip.proxy"))
+        self._add_tooltip(self.chk_notify, lambda: t("tip.notify"))
         self._add_tooltip(self.btn_download, lambda: t("tip.download"))
         self._add_tooltip(self.btn_cancel, lambda: t("tip.cancel"))
         self._add_tooltip(self.btn_open_completed, lambda: t("tip.open_completed"))
+        self._add_tooltip(self.btn_manage_queue, lambda: t("tip.manage_queue"))
         self._add_tooltip(self.btn_clear_queue, lambda: t("tip.clear_queue"))
         self._add_tooltip(self.btn_toggle_log, lambda: t("tip.toggle_log"))
         self._add_tooltip(self.btn_copy_log, lambda: t("tip.copy_log"))
@@ -1445,6 +1667,7 @@ class YtDlpGuiApp:
 
     def _apply_initial_state(self) -> None:
         self._apply_ui_language(initial=True)
+        self._apply_theme(self.config.theme)
         self._apply_advanced_visibility(self.config.show_advanced)
         self._refresh_advanced_controls()
         self._apply_log_visibility(self.config.show_log, resize=False)
@@ -1458,6 +1681,325 @@ class YtDlpGuiApp:
                 "FFmpeg bulunamadı. Tek dosya MP4/WEBM indirmeleri çalışır; yüksek çözünürlük birleştirme, "
                 "MKV paketleme, zaman aralığı kesme, SponsorBlock ve MP3/WAV/FLAC için FFmpeg gerekir."
             )
+        if self.js_runtime:
+            self._append_log(f"JS çalışma zamanı bulundu ({self.js_runtime[0]}): {self.js_runtime[1]}")
+        else:
+            self._append_log(
+                "JS çalışma zamanı (Deno/Node) bulunamadı; üst bardaki 'JS Yok' rozetinden tek tıkla Deno kurulabilir."
+            )
+
+    def _on_toggle_theme(self) -> None:
+        self.config.theme = "dark" if self.config.theme != "dark" else "light"
+        save_config(self.config)
+        self._apply_theme(self.config.theme)
+
+    def _apply_theme(self, theme_name: str) -> None:
+        pal = THEME_PALETTES.get(theme_name, THEME_PALETTES["light"])
+        style = self._ttk_style
+        self.root.configure(bg=pal["bg_window"])
+
+        style.configure(".", background=pal["bg_window"], foreground=pal["text_primary"])
+        style.configure("App.TFrame", background=pal["bg_window"])
+        style.configure("Card.TFrame", background=pal["bg_card"])
+        style.configure("Brand.TLabel", background=pal["bg_window"], foreground=BRAND_RED)
+        style.configure("BrandSub.TLabel", background=pal["bg_window"], foreground=pal["text_primary"])
+        style.configure("Title.TLabel", background=pal["bg_window"], foreground=pal["text_primary"])
+        style.configure("Subtitle.TLabel", background=pal["bg_window"], foreground=pal["text_secondary"])
+        style.configure("Section.TLabel", background=pal["bg_card"], foreground=pal["text_primary"])
+        style.configure("Card.TLabel", background=pal["bg_card"], foreground=pal["text_primary"])
+        style.configure("SmallCard.TLabel", background=pal["bg_card"], foreground=pal["text_primary"])
+        style.configure("Muted.TLabel", background=pal["bg_card"], foreground=pal["text_secondary"])
+        style.configure("PreviewTitle.TLabel", background=pal["bg_card"], foreground=pal["text_primary"])
+
+        style.configure("Card.TRadiobutton", background=pal["bg_card"], foreground=pal["text_primary"])
+        style.map("Card.TRadiobutton", background=[("active", pal["bg_card"])])
+        style.configure("Card.TCheckbutton", background=pal["bg_card"], foreground=pal["text_primary"])
+        style.map("Card.TCheckbutton", background=[("active", pal["bg_card"])])
+
+        style.configure("TEntry", fieldbackground=pal["entry_bg"], foreground=pal["text_primary"])
+        style.configure("TCombobox", fieldbackground=pal["entry_bg"], foreground=pal["text_primary"])
+        style.map(
+            "TCombobox",
+            fieldbackground=[("readonly", pal["entry_bg"])],
+            foreground=[("readonly", pal["text_primary"])],
+        )
+
+        style.configure("Primary.TButton", background=pal["accent_blue"], foreground="#FFFFFF")
+        style.map(
+            "Primary.TButton",
+            background=[("disabled", pal["border_card"]), ("active", pal["accent_blue_hover"])],
+            foreground=[("disabled", pal["text_secondary"])],
+        )
+        style.configure("Secondary.TButton", background=pal["neutral_btn"], foreground=pal["text_primary"])
+        style.map(
+            "Secondary.TButton",
+            background=[("disabled", pal["bg_window"]), ("active", pal["neutral_btn_hover"])],
+            foreground=[("disabled", pal["text_secondary"])],
+        )
+        style.configure("Link.TButton", background=pal["bg_window"], foreground=pal["text_secondary"])
+        style.map(
+            "Link.TButton",
+            background=[("active", pal["bg_window"])],
+            foreground=[("active", pal["text_primary"])],
+        )
+        style.configure(
+            "Accent.Horizontal.TProgressbar",
+            troughcolor=pal["pill_trough"],
+            background=pal["accent_blue"],
+        )
+        style.configure(
+            "History.Treeview",
+            background=pal["tree_bg"],
+            fieldbackground=pal["tree_bg"],
+            foreground=pal["text_primary"],
+        )
+
+        for outer in self._card_outers:
+            outer.configure(bg=pal["border_card"])
+        if hasattr(self, "log_frame"):
+            self.log_frame.configure(bg=pal["border_card"])
+        self.tab_bar.set_theme(pal)
+        self.btn_theme.configure(text="☀️" if theme_name == "dark" else "🌙")
+
+        ffmpeg_ok = self.ffmpeg_path is not None
+        self.lbl_ffmpeg_badge.configure(
+            bg=pal["success_bg"] if ffmpeg_ok else pal["warning_bg"],
+            fg=pal["success_fg"] if ffmpeg_ok else pal["warning_fg"],
+        )
+        self._refresh_js_badge()
+        self._set_status(self.var_status.get())
+
+    def _refresh_js_badge(self) -> None:
+        pal = THEME_PALETTES.get(self.config.theme, THEME_PALETTES["light"])
+        js_ok = self.js_runtime is not None
+        js_name = self.js_runtime[0].capitalize() if self.js_runtime else ""
+        self.lbl_js_badge.configure(
+            text=t("badge.js_ok", name=js_name) if js_ok else t("badge.js_missing"),
+            bg=pal["success_bg"] if js_ok else pal["warning_bg"],
+            fg=pal["success_fg"] if js_ok else pal["warning_fg"],
+        )
+
+    def _show_js_runtime_info(self) -> None:
+        self.js_runtime = find_js_runtime()
+        self._refresh_js_badge()
+        if self.js_runtime:
+            rt_name, rt_path = self.js_runtime
+            messagebox.showinfo(
+                t("dialog.js_title"),
+                t("dialog.js_ok", name=rt_name, path=rt_path),
+                parent=self.root,
+            )
+            return
+
+        if not messagebox.askyesno(
+            t("dialog.js_title"),
+            t("dialog.js_missing_prompt"),
+            parent=self.root,
+        ):
+            return
+
+        self._set_status(t("status.deno_installing"))
+        self._append_log(t("status.deno_installing"))
+
+        def _worker() -> None:
+            ok, bin_path, err = install_portable_deno()
+            self._event_queue.put(("deno_install_done", (ok, bin_path, err)))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_open_thumbnail_url(self) -> None:
+        if self._current_thumb_url and self._current_thumb_url.startswith(("http://", "https://")):
+            webbrowser.open(self._current_thumb_url)
+
+    @staticmethod
+    def _extract_urls_from_text(raw: str) -> list[str]:
+        seen: set[str] = set()
+        urls: list[str] = []
+        for line in (raw or "").splitlines():
+            for token in line.strip().split():
+                clean = token.strip()
+                if clean.startswith(("http://", "https://")) and clean not in seen:
+                    seen.add(clean)
+                    urls.append(clean)
+        return urls
+
+    def _show_batch_url_dialog(self) -> None:
+        pal = THEME_PALETTES.get(self.config.theme, THEME_PALETTES["light"])
+        win = tk.Toplevel(self.root)
+        win.transient(self.root)
+        win.grab_set()
+        win.title(t("dialog.batch_title"))
+        win.configure(bg=pal["bg_window"])
+        win.geometry("600x430")
+        win.minsize(480, 340)
+        win.columnconfigure(0, weight=1)
+        win.rowconfigure(1, weight=1)
+
+        card = ttk.Frame(win, style="Card.TFrame", padding=14)
+        card.grid(row=0, column=0, rowspan=2, sticky="nsew", padx=12, pady=12)
+        card.columnconfigure(0, weight=1)
+        card.rowconfigure(1, weight=1)
+
+        ttk.Label(card, text=t("dialog.batch_hint"), style="Card.TLabel", wraplength=540).grid(
+            row=0, column=0, sticky="w", pady=(0, 8)
+        )
+
+        txt = tk.Text(
+            card,
+            wrap="none",
+            font=self.font_mono,
+            bg=pal["entry_bg"],
+            fg=pal["text_primary"],
+            insertbackground=pal["text_primary"],
+            relief="solid",
+            bd=1,
+            padx=8,
+            pady=6,
+        )
+        txt.grid(row=1, column=0, sticky="nsew")
+
+        count_var = tk.StringVar(value=t("dialog.batch_count", count=0))
+        btn_row = ttk.Frame(card, style="Card.TFrame")
+        btn_row.grid(row=2, column=0, sticky="ew", pady=(10, 0))
+
+        btn_enqueue = ttk.Button(
+            btn_row,
+            text=t("dialog.batch_add_btn", count=0),
+            style="Primary.TButton",
+            state="disabled",
+        )
+
+        def _refresh_count(_e: Any = None) -> None:
+            found = self._extract_urls_from_text(txt.get("1.0", "end-1c"))
+            cnt = len(found)
+            count_var.set(t("dialog.batch_count", count=cnt))
+            btn_enqueue.configure(
+                text=t("dialog.batch_add_btn", count=cnt),
+                state="normal" if cnt > 0 else "disabled",
+            )
+
+        def _load_txt() -> None:
+            path_str = filedialog.askopenfilename(
+                parent=win,
+                filetypes=[("Text files", "*.txt"), ("All files", "*.*")],
+            )
+            if not path_str:
+                return
+            try:
+                content = Path(path_str).read_text(encoding="utf-8", errors="replace")
+                if content:
+                    existing = txt.get("1.0", "end-1c").strip()
+                    txt.delete("1.0", "end")
+                    txt.insert("1.0", f"{existing}\n{content}".strip() if existing else content)
+                    _refresh_count()
+            except OSError as exc:
+                self._set_status(str(exc), is_error=True)
+
+        def _submit() -> None:
+            urls = self._extract_urls_from_text(txt.get("1.0", "end-1c"))
+            if not urls:
+                return
+            if not self._prepare_output_dir():
+                return
+            self._sync_config_from_ui()
+            save_config(self.config)
+            added = 0
+            for url_item in urls:
+                req, meta = self._build_request_and_meta(url_item, title_override=url_item)
+                outcome = self._enqueue_or_start_download(req, meta)
+                if outcome in ("started", "queued"):
+                    added += 1
+            win.destroy()
+            self._set_status(t("status.queued_added", pos=max(1, len(self._download_queue)), title=f"{added} URL"), is_success=True)
+
+        btn_enqueue.configure(command=_submit)
+        txt.bind("<KeyRelease>", _refresh_count)
+
+        ttk.Button(btn_row, text=t("dialog.batch_load_txt"), style="Secondary.TButton", command=_load_txt).pack(
+            side="left", padx=(0, 8)
+        )
+        ttk.Label(btn_row, textvariable=count_var, style="SmallCard.TLabel").pack(side="left")
+        ttk.Button(btn_row, text=t("dialog.close"), style="Secondary.TButton", command=win.destroy).pack(
+            side="right", padx=(6, 0)
+        )
+        btn_enqueue.pack(side="right")
+        win.bind("<Escape>", lambda _e: win.destroy())
+        txt.focus_set()
+
+    def _show_queue_manager_dialog(self) -> None:
+        pal = THEME_PALETTES.get(self.config.theme, THEME_PALETTES["light"])
+        win = tk.Toplevel(self.root)
+        win.transient(self.root)
+        win.grab_set()
+        win.configure(bg=pal["bg_window"])
+        win.geometry("600x380")
+        win.minsize(480, 300)
+        win.columnconfigure(0, weight=1)
+        win.rowconfigure(0, weight=1)
+
+        card = ttk.Frame(win, style="Card.TFrame", padding=14)
+        card.grid(row=0, column=0, sticky="nsew", padx=12, pady=12)
+        card.columnconfigure(0, weight=1)
+        card.rowconfigure(0, weight=1)
+
+        lb = tk.Listbox(
+            card,
+            font=self.font_small,
+            bg=pal["entry_bg"],
+            fg=pal["text_primary"],
+            selectbackground=pal["accent_blue"],
+            selectforeground="#FFFFFF",
+            activestyle="none",
+        )
+        lb.grid(row=0, column=0, sticky="nsew")
+
+        def _reload(select_idx: int | None = None) -> None:
+            win.title(t("dialog.queue_title", count=len(self._download_queue)))
+            lb.delete(0, "end")
+            for idx, item in enumerate(self._download_queue, start=1):
+                m = item["meta"]
+                lb.insert("end", f"{idx:02d}. {m.get('title') or m.get('url')} [{m.get('mode')}/{m.get('output_format')}]")
+            if select_idx is not None and 0 <= select_idx < lb.size():
+                lb.selection_set(select_idx)
+            self._refresh_queue_banner()
+
+        def _move(delta: int) -> None:
+            sel = lb.curselection()
+            if not sel:
+                return
+            idx = int(sel[0])
+            new_idx = idx + delta
+            items = list(self._download_queue)
+            if 0 <= new_idx < len(items):
+                items[idx], items[new_idx] = items[new_idx], items[idx]
+                self._download_queue = collections.deque(items)
+                _reload(new_idx)
+
+        def _remove() -> None:
+            sel = lb.curselection()
+            if not sel:
+                return
+            idx = int(sel[0])
+            items = list(self._download_queue)
+            if 0 <= idx < len(items):
+                items.pop(idx)
+                self._download_queue = collections.deque(items)
+                _reload(min(idx, len(items) - 1) if items else None)
+
+        def _clear_all() -> None:
+            self._on_clear_queue()
+            _reload()
+
+        btn_row = ttk.Frame(card, style="Card.TFrame")
+        btn_row.grid(row=1, column=0, sticky="ew", pady=(10, 0))
+        ttk.Button(btn_row, text=t("dialog.queue_up"), style="Secondary.TButton", command=lambda: _move(-1)).pack(side="left", padx=(0, 6))
+        ttk.Button(btn_row, text=t("dialog.queue_down"), style="Secondary.TButton", command=lambda: _move(1)).pack(side="left", padx=(0, 6))
+        ttk.Button(btn_row, text=t("dialog.queue_remove"), style="Secondary.TButton", command=_remove).pack(side="left", padx=(0, 6))
+        ttk.Button(btn_row, text=t("btn.clear_queue"), style="Secondary.TButton", command=_clear_all).pack(side="left")
+        ttk.Button(btn_row, text=t("dialog.close"), style="Primary.TButton", command=win.destroy).pack(side="right")
+
+        _reload(0 if self._download_queue else None)
+        win.bind("<Escape>", lambda _e: win.destroy())
 
     def _on_ui_language_changed(self, _event: Any = None) -> None:
         label = self.var_ui_lang_label.get()
@@ -1486,6 +2028,7 @@ class YtDlpGuiApp:
         self.lbl_ffmpeg_badge.configure(
             text=t("badge.ffmpeg_ok") if self.ffmpeg_path else t("badge.ffmpeg_missing")
         )
+        self._refresh_js_badge()
 
         self.tab_bar.set_labels([("download", t("tab.download")), ("history", t("tab.history"))])
 
@@ -1493,6 +2036,7 @@ class YtDlpGuiApp:
         self.btn_paste.configure(text=t("btn.paste"))
         self.btn_clear_url.configure(text=t("btn.clear"))
         self.btn_fetch.configure(text=t("btn.fetch"))
+        self.btn_batch_urls.configure(text=t("btn.batch_urls"))
 
         if not self._video_info:
             self.var_preview_title.set(t("preview.placeholder"))
@@ -1515,6 +2059,7 @@ class YtDlpGuiApp:
         self.lbl_mode.configure(text=t("label.mode"))
         self.rb_video.configure(text=t("mode.video"))
         self.rb_audio.configure(text=t("mode.audio"))
+        self.rb_subs_only.configure(text=t("mode.subs_only"))
         self.lbl_quality.configure(text=t("label.quality"))
         self.lbl_format.configure(text=t("label.format"))
         self.lbl_audio_lang.configure(text=t("label.audio_lang"))
@@ -1539,6 +2084,24 @@ class YtDlpGuiApp:
         self.lbl_cookies.configure(text=t("label.cookies"))
         self.chk_overwrite.configure(text=t("chk.overwrite"))
         self.lbl_overwrite_hint.configure(text=t("hint.overwrite"))
+        self.chk_split_chapters.configure(text=t("chk.split_chapters"))
+        self.chk_subfolder.configure(text=t("chk.subfolder"))
+        self.lbl_filename_tpl.configure(text=t("label.filename_tpl"))
+        self.lbl_rate_limit.configure(text=t("label.rate_limit"))
+        self.lbl_proxy.configure(text=t("label.proxy"))
+        self.chk_notify.configure(text=t("chk.notify"))
+
+        # Dosya adı şablonu ve hız sınırı değerlerini koruyarak güncelle
+        tpl_key = self.config.filename_template if initial else self._selected_filename_template_key()
+        tpl_pairs = _get_filename_template_pairs()
+        self._filename_tpl_label_to_key = {lbl: key for key, lbl in tpl_pairs}
+        self.combo_filename_tpl["values"] = [lbl for _, lbl in tpl_pairs]
+        self.var_filename_tpl_label.set(
+            next((lbl for key, lbl in tpl_pairs if key == tpl_key), tpl_pairs[0][1])
+        )
+        self.combo_rate_limit["values"] = _get_rate_limit_values()
+        if not self.config.rate_limit:
+            self.var_rate_limit.set(t("rate.unlimited"))
 
         # Tarayıcı çerezi combobox değerlerini koruyarak güncelle
         browser_key = self.config.cookies_browser if initial else self._selected_browser_key()
@@ -1750,6 +2313,15 @@ class YtDlpGuiApp:
 
     def _refresh_quality_and_format_options(self) -> None:
         mode = self.var_mode.get()
+        if mode == "subs_only":
+            self.combo_quality["values"] = [t("mode.subs_only")]
+            self.var_quality_label.set(t("mode.subs_only"))
+            self.combo_quality.configure(state="disabled")
+            self.combo_format["values"] = ["SRT / JPG"]
+            self.var_format_label.set("SRT / JPG")
+            self.combo_format.configure(state="disabled")
+            return
+
         if mode == "audio":
             best_audio = self._video_info.best_audio_bytes if self._video_info else None
             audio_label = (
@@ -1760,14 +2332,15 @@ class YtDlpGuiApp:
             self._quality_label_to_key = {audio_label: "best"}
             self.combo_quality["values"] = [audio_label]
             self.var_quality_label.set(audio_label)
-            if not self._is_busy:
-                self.combo_quality.configure(state="disabled")
+            self.combo_quality.configure(state="disabled")
+            self.combo_format.configure(state="disabled" if (self._is_busy and self._active_task_kind in ("fetch", "update")) else "readonly")
 
             fmt_pairs = _get_audio_format_pairs()
             selected_fmt = self.config.audio_format
         else:
-            if not self._is_busy:
-                self.combo_quality.configure(state="readonly")
+            lock_fields = self._is_busy and self._active_task_kind in ("fetch", "update")
+            self.combo_quality.configure(state="disabled" if lock_fields else "readonly")
+            self.combo_format.configure(state="disabled" if lock_fields else "readonly")
 
             if self._video_info and self._video_info.quality_options:
                 best_est = self._video_info.best_video_bytes
@@ -1822,6 +2395,11 @@ class YtDlpGuiApp:
     def _reset_loaded_media_state(self) -> None:
         self._video_info = None
         self._last_fetched_url = ""
+        self._thumb_photo = None
+        self._current_thumb_url = ""
+        if hasattr(self, "lbl_thumb_preview") and self.lbl_thumb_preview.winfo_manager():
+            self.lbl_thumb_preview.configure(image="")
+            self.lbl_thumb_preview.grid_forget()
         self._selected_audio_lang_key = "auto"
         self._selected_multi_audio_langs = []
         self._close_audio_lang_picker()
@@ -2725,6 +3303,7 @@ class YtDlpGuiApp:
         self._download_btn_state = state_name
         mapping = {
             "ready": ("Primary.TButton", t("btn.download"), "normal"),
+            "queue_add": ("Primary.TButton", t("btn.queue_add"), "normal"),
             "fetching": ("Primary.TButton", t("btn.fetching"), "disabled"),
             "downloading": ("Primary.TButton", t("btn.downloading"), "disabled"),
             "merging": ("Primary.TButton", t("btn.merging"), "disabled"),
@@ -2774,7 +3353,7 @@ class YtDlpGuiApp:
 
     def _run_auto_fetch(self) -> None:
         self._auto_fetch_after_id = None
-        if self._is_busy:
+        if self._is_fetching_info or (self._is_busy and self._active_task_kind == "update"):
             return
         url = self.var_url.get().strip()
         if not (url.startswith("http://") or url.startswith("https://")):
@@ -2880,43 +3459,53 @@ class YtDlpGuiApp:
         self.txt_log.configure(state="disabled")
 
     def _set_status(self, message: str, is_error: bool = False, is_success: bool = False) -> None:
+        pal = THEME_PALETTES.get(self.config.theme, THEME_PALETTES["light"])
         self.var_status.set(message)
         if is_error:
-            self.lbl_status.configure(foreground=DANGER_RED)
+            err_fg = "#F87171" if self.config.theme == "dark" else DANGER_RED
+            self.lbl_status.configure(foreground=err_fg)
         elif is_success:
-            self.lbl_status.configure(foreground=SUCCESS_GREEN)
+            self.lbl_status.configure(foreground=pal["success_fg"])
         else:
-            self.lbl_status.configure(foreground=TEXT_PRIMARY)
+            self.lbl_status.configure(foreground=pal["text_primary"])
 
     def _set_busy(self, busy: bool, indeterminate: bool = False) -> None:
         self._is_busy = busy
-        state_normal = "disabled" if busy else "normal"
-        state_combo = "disabled" if busy else "readonly"
+        allow_queue_edits = busy and self._active_task_kind in ("download", "sub_translate")
+        lock_inputs = busy and not allow_queue_edits
+
+        state_normal = "disabled" if lock_inputs else "normal"
+        state_combo = "disabled" if lock_inputs else "readonly"
 
         self.entry_url.configure(state=state_normal)
         self.btn_paste.configure(state=state_normal)
         self.btn_clear_url.configure(state=state_normal)
-        self.btn_fetch.configure(state=state_normal)
+        self.btn_fetch.configure(state="disabled" if (self._is_fetching_info or lock_inputs) else "normal")
         self.rb_video.configure(state=state_normal)
         self.rb_audio.configure(state=state_normal)
-        if busy or self.var_mode.get() == "audio":
+        self.rb_subs_only.configure(state=state_normal)
+        if lock_inputs or self.var_mode.get() in ("audio", "subs_only"):
             self.combo_quality.configure(state="disabled")
         else:
             self.combo_quality.configure(state="readonly")
-        self.combo_format.configure(state=state_combo)
+        if lock_inputs or self.var_mode.get() == "subs_only":
+            self.combo_format.configure(state="disabled")
+        else:
+            self.combo_format.configure(state="readonly")
         self.entry_dir.configure(state=state_normal)
         self.btn_browse.configure(state=state_normal)
         if busy:
-            busy_btn_state = {
-                "fetch": "fetching",
-                "download": "downloading",
-                "sub_translate": "translating",
-                "update": "updating",
-            }.get(self._active_task_kind or "download", "downloading")
-            self._set_download_button_state(busy_btn_state)
+            if allow_queue_edits:
+                self._set_download_button_state("queue_add")
+            else:
+                busy_btn_state = {
+                    "fetch": "fetching",
+                    "update": "updating",
+                }.get(self._active_task_kind or "download", "downloading")
+                self._set_download_button_state(busy_btn_state)
         elif self._download_btn_state != "done":
             self._set_download_button_state("ready")
-        self.btn_update.configure(state=state_normal)
+        self.btn_update.configure(state="disabled" if busy else "normal")
         self.btn_cancel.configure(state="normal" if busy else "disabled")
 
         self.chk_playlist.configure(state=state_normal)
@@ -2925,8 +3514,13 @@ class YtDlpGuiApp:
         self.chk_metadata.configure(state=state_normal)
         self.chk_sponsorblock.configure(state=state_normal)
         self.chk_overwrite.configure(state=state_normal)
+        self.chk_split_chapters.configure(state=state_normal)
+        self.chk_subfolder.configure(state=state_normal)
+        self.combo_filename_tpl.configure(state=state_combo)
+        self.combo_rate_limit.configure(state=state_normal)
+        self.entry_proxy.configure(state=state_normal)
         self.combo_browser.configure(state=state_combo)
-        if busy:
+        if lock_inputs:
             self.combo_audio_lang.configure(state="disabled")
             self.btn_audio_lang_picker.configure(state="disabled")
             self._close_audio_lang_picker()
@@ -2969,6 +3563,20 @@ class YtDlpGuiApp:
     def _selected_browser_key(self) -> str:
         return self._browser_label_to_key.get(self.var_browser_label.get(), "none")
 
+    def _selected_filename_template_key(self) -> str:
+        return self._filename_tpl_label_to_key.get(self.var_filename_tpl_label.get(), "title")
+
+    def _selected_rate_limit_str(self) -> str:
+        raw = (self.var_rate_limit.get() or "").strip()
+        if not raw or raw == t("rate.unlimited"):
+            return ""
+        return raw
+
+    def _js_runtime_tuple(self) -> tuple[str, str] | None:
+        if self.js_runtime:
+            return (self.js_runtime[0], str(self.js_runtime[1]))
+        return None
+
     def _sync_config_from_ui(self) -> None:
         self._on_quality_selected()
         self._on_format_selected()
@@ -2983,13 +3591,19 @@ class YtDlpGuiApp:
         self.config.embed_metadata = bool(self.var_embed_metadata.get())
         self.config.sponsorblock = bool(self.var_sponsorblock.get())
         self.config.overwrite_existing = bool(self.var_overwrite.get())
+        self.config.split_chapters = bool(self.var_split_chapters.get())
+        self.config.create_subfolder = bool(self.var_create_subfolder.get())
+        self.config.filename_template = self._selected_filename_template_key()
+        self.config.rate_limit = self._selected_rate_limit_str()
+        self.config.proxy = self.var_proxy.get().strip()
+        self.config.notify_on_complete = bool(self.var_notify_complete.get())
         self.config.cookies_browser = self._selected_browser_key()
 
     def _on_fetch_info(self) -> None:
         self._start_fetch_info(include_playlist=bool(self.var_download_playlist.get()), auto=False)
 
     def _start_fetch_info(self, include_playlist: bool = False, auto: bool = False) -> None:
-        if self._is_busy:
+        if self._is_fetching_info or (self._is_busy and self._active_task_kind == "update"):
             return
         url = self._validate_url()
         if not url:
@@ -2997,29 +3611,46 @@ class YtDlpGuiApp:
             return
 
         browser = self._selected_browser_key()
-        self._cancel_event.clear()
-        self._active_task_kind = "fetch"
-        self._set_busy(True, indeterminate=True)
-        self.var_metrics.set("")
+        proxy_val = self.var_proxy.get().strip()
+        js_rt = self._js_runtime_tuple()
+        self._is_fetching_info = True
+        self.btn_fetch.configure(state="disabled")
+        if not self._is_busy:
+            self._cancel_event.clear()
+            self._active_task_kind = "fetch"
+            self._set_busy(True, indeterminate=True)
+            self.var_metrics.set("")
         self._set_status(t("status.info_fetching"))
         prefix = "Otomatik bilgi alınıyor" if auto else "Bilgi alınıyor"
         self._append_log(f"{prefix}: {url}")
+
+        fetch_cancel = threading.Event() if self._is_busy else self._cancel_event
 
         def _worker() -> None:
             try:
                 info = fetch_video_info(
                     url,
-                    cancel_event=self._cancel_event,
+                    cancel_event=fetch_cancel,
                     log_cb=lambda msg: self._event_queue.put(("log", msg)),
                     cookies_browser=browser,
                     include_playlist=include_playlist,
+                    proxy=proxy_val,
+                    js_runtime=js_rt,
                 )
                 self._event_queue.put(("info_ok", info))
+                if info.thumbnail_url:
+                    png_bytes = fetch_thumbnail_png_bytes(
+                        info.thumbnail_url,
+                        ffmpeg_location=str(self.ffmpeg_path) if self.ffmpeg_path else None,
+                        proxy=proxy_val,
+                    )
+                    if png_bytes:
+                        self._event_queue.put(("thumb_ok", (info.url, png_bytes)))
             except Exception as exc:
-                self._event_queue.put(("task_error", exc))
+                self._event_queue.put(("info_err", exc))
 
-        self._worker_thread = threading.Thread(target=_worker, daemon=True)
-        self._worker_thread.start()
+        self._fetch_thread = threading.Thread(target=_worker, daemon=True)
+        self._fetch_thread.start()
 
     @staticmethod
     def _serialize_request_params(req: DownloadRequest) -> dict[str, Any]:
@@ -3041,6 +3672,11 @@ class YtDlpGuiApp:
             "audio_language": req.audio_language,
             "audio_languages": list(req.audio_languages),
             "overwrite_existing": req.overwrite_existing,
+            "split_chapters": req.split_chapters,
+            "create_subfolder": req.create_subfolder,
+            "filename_template": req.filename_template,
+            "rate_limit": req.rate_limit,
+            "proxy": req.proxy,
         }
 
     def _request_from_history(self, entry: HistoryEntry, output_dir: str, use_archive: bool) -> DownloadRequest:
@@ -3087,6 +3723,12 @@ class YtDlpGuiApp:
                 str(x) for x in (params.get("audio_languages") or []) if isinstance(x, str)
             ],
             overwrite_existing=bool(params.get("overwrite_existing", self.config.overwrite_existing)),
+            split_chapters=bool(params.get("split_chapters", self.config.split_chapters)),
+            create_subfolder=bool(params.get("create_subfolder", self.config.create_subfolder)),
+            filename_template=str(params.get("filename_template") or self.config.filename_template),
+            rate_limit=str(params.get("rate_limit") if params.get("rate_limit") is not None else self.config.rate_limit),
+            proxy=str(params.get("proxy") if params.get("proxy") is not None else self.config.proxy),
+            js_runtime=self._js_runtime_tuple(),
         )
 
     @staticmethod
@@ -3108,6 +3750,8 @@ class YtDlpGuiApp:
 
     def _refresh_queue_banner(self) -> None:
         count = len(self._download_queue)
+        if hasattr(self, "btn_manage_queue"):
+            self.btn_manage_queue.configure(text=t("btn.manage_queue", count=count))
         if count > 0:
             next_title = str(self._download_queue[0]["meta"].get("title") or "Bilinmiyor")
             if len(next_title) > 55:
@@ -3219,63 +3863,55 @@ class YtDlpGuiApp:
         self._worker_thread = threading.Thread(target=_worker, daemon=True)
         self._worker_thread.start()
 
-    def _on_download(self) -> None:
-        if self._is_busy:
-            return
-        url = self._validate_url()
-        if not url:
-            return
-
-        if (
-            self.var_download_playlist.get()
-            and self._playlist_entries
-            and self._playlist_selected_indices is not None
-            and len(self._playlist_selected_indices) == 0
-            and not self.var_playlist_items.get().strip()
-        ):
-            self._set_status(
-                "Oynatma listesinden hiç video seçilmedi. Lütfen 'Videoları Seç' menüsünden seçim yapın.",
-                is_error=True,
-            )
-            return
-
+    def _prepare_output_dir(self) -> Path | None:
         output_dir = self.var_output_dir.get().strip()
         if not output_dir:
             self._set_status(t("status.dir_missing"), is_error=True)
-            return
-
+            return None
         out_path = Path(output_dir)
         try:
             out_path.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             self._set_status(f"Klasör oluşturulamadı: {exc}", is_error=True)
-            return
+            return None
+        return out_path
 
-        self._sync_config_from_ui()
-        save_config(self.config)
-
+    def _build_request_and_meta(
+        self,
+        url: str,
+        out_path: Path | None = None,
+        title_override: str | None = None,
+    ) -> tuple[DownloadRequest, dict[str, Any]]:
+        target_dir = out_path or Path(self.var_output_dir.get().strip() or self.config.download_dir)
         mode = self.var_mode.get()
-        archive_file = compute_archive_path(str(out_path), url, mode, self.config.download_playlist)
+        is_subs_only = mode == "subs_only"
+        is_pl = False if is_subs_only else self.config.download_playlist
+        archive_file = (
+            ""
+            if is_subs_only
+            else compute_archive_path(str(target_dir), url, mode, is_pl)
+        )
         if self._selected_audio_lang_key == "multi" and self._selected_multi_audio_langs:
             selected_audio_langs = list(self._selected_multi_audio_langs)
         else:
-            selected_audio_langs = [t.code for t in self._video_info.audio_tracks] if self._video_info else []
+            selected_audio_langs = [t_obj.code for t_obj in self._video_info.audio_tracks] if self._video_info else []
 
+        sub_dl = self.config.download_subs or is_subs_only
         req = DownloadRequest(
             url=url,
-            output_dir=str(out_path),
+            output_dir=str(target_dir),
             mode=mode,
             video_quality=self.config.video_quality,
             video_format=self.config.video_format,
             audio_format=self.config.audio_format,
             ffmpeg_location=str(self.ffmpeg_path) if self.ffmpeg_path else None,
-            download_playlist=self.config.download_playlist,
-            playlist_items=self.var_playlist_items.get().strip(),
-            download_subs=self.config.download_subs,
+            download_playlist=is_pl,
+            playlist_items="" if title_override else self.var_playlist_items.get().strip(),
+            download_subs=sub_dl,
             sub_langs=self.config.sub_langs or "tr,en",
             embed_subs=self.config.embed_subs,
-            time_start=self.var_time_start.get().strip(),
-            time_end=self.var_time_end.get().strip(),
+            time_start="" if title_override else self.var_time_start.get().strip(),
+            time_end="" if title_override else self.var_time_end.get().strip(),
             embed_metadata=self.config.embed_metadata,
             sponsorblock=self.config.sponsorblock,
             cookies_browser=self.config.cookies_browser,
@@ -3283,29 +3919,32 @@ class YtDlpGuiApp:
             audio_language=self._selected_audio_lang_key,
             audio_languages=selected_audio_langs,
             overwrite_existing=self.config.overwrite_existing,
+            split_chapters=self.config.split_chapters,
+            create_subfolder=self.config.create_subfolder,
+            filename_template=self.config.filename_template,
+            rate_limit=self.config.rate_limit,
+            proxy=self.config.proxy,
+            js_runtime=self._js_runtime_tuple(),
         )
 
-        if not req.download_playlist and not req.overwrite_existing:
-            probe_title = self._video_info.title if (self._video_info and self._video_info.url == url) else ""
-            existing_files = find_existing_single_video_files(str(out_path), probe_title)
-            if existing_files:
-                answer = messagebox.askyesnocancel(
-                    t("dialog.overwrite_title"),
-                    t("dialog.overwrite_body", filename=existing_files[0].name),
-                    parent=self.root,
-                )
-                if answer is None:
-                    return
-                if answer is True:
-                    req.overwrite_existing = True
+        if is_subs_only:
+            fmt_display = "SRT/JPG"
+            mode_label = "Altyazı"
+        elif mode == "audio":
+            fmt_display = self.config.audio_format.upper()
+            mode_label = "Ses"
+        else:
+            fmt_display = (
+                "Orijinal" if self.config.video_format == "original" else self.config.video_format.upper()
+            )
+            mode_label = "Liste (Video)" if is_pl else "Video"
 
-        fmt_display = (
-            self.config.audio_format.upper()
-            if mode == "audio"
-            else ("Orijinal" if self.config.video_format == "original" else self.config.video_format.upper())
+        initial_title = (
+            title_override
+            if title_override
+            else (self._video_info.title if (self._video_info and self._video_info.url == url) else url)
         )
-        initial_title = self._video_info.title if (self._video_info and self._video_info.url == url) else url
-        if self.config.download_playlist:
+        if is_pl and not title_override:
             if self._playlist_entries:
                 if self._playlist_selected_indices is not None:
                     total_items = len(self._playlist_selected_indices)
@@ -3321,17 +3960,77 @@ class YtDlpGuiApp:
         meta: dict[str, Any] = {
             "url": url,
             "title": initial_title,
-            "mode": "Ses" if mode == "audio" else ("Liste (Video)" if self.config.download_playlist else "Video"),
+            "mode": mode_label,
             "output_format": fmt_display,
-            "output_dir": str(out_path),
-            "is_playlist": self.config.download_playlist,
+            "output_dir": str(target_dir),
+            "is_playlist": is_pl,
             "archive_file": archive_file,
             "resume_archive": archive_file,
             "total_items": total_items,
             "request_params": self._serialize_request_params(req),
         }
+        return req, meta
 
-        self._start_download_job(req, meta)
+    def _on_download(self) -> None:
+        if self._is_busy and self._active_task_kind not in ("download", "sub_translate"):
+            return
+        url = self._validate_url()
+        if not url:
+            return
+
+        if (
+            self.var_mode.get() != "subs_only"
+            and self.var_download_playlist.get()
+            and self._playlist_entries
+            and self._playlist_selected_indices is not None
+            and len(self._playlist_selected_indices) == 0
+            and not self.var_playlist_items.get().strip()
+        ):
+            self._set_status(
+                "Oynatma listesinden hiç video seçilmedi. Lütfen 'Videoları Seç' menüsünden seçim yapın.",
+                is_error=True,
+            )
+            return
+
+        out_path = self._prepare_output_dir()
+        if out_path is None:
+            return
+
+        self._sync_config_from_ui()
+        try:
+            parse_rate_limit(self.config.rate_limit)
+        except ValueError as exc:
+            self._set_status(str(exc), is_error=True)
+            return
+        save_config(self.config)
+
+        req, meta = self._build_request_and_meta(url, out_path=out_path)
+
+        if not self._is_busy and not req.download_playlist and req.mode != "subs_only" and not req.overwrite_existing:
+            probe_title = self._video_info.title if (self._video_info and self._video_info.url == url) else ""
+            existing_files = find_existing_single_video_files(
+                str(out_path), probe_title, create_subfolder=req.create_subfolder
+            )
+            if existing_files:
+                answer = messagebox.askyesnocancel(
+                    t("dialog.overwrite_title"),
+                    t("dialog.overwrite_body", filename=existing_files[0].name),
+                    parent=self.root,
+                )
+                if answer is None:
+                    return
+                if answer is True:
+                    req.overwrite_existing = True
+                    meta["request_params"] = self._serialize_request_params(req)
+
+        outcome = self._enqueue_or_start_download(req, meta)
+        if outcome == "queued":
+            self._set_status(
+                t("status.queued_added", pos=len(self._download_queue), title=meta["title"]),
+                is_success=True,
+            )
+        elif outcome == "duplicate":
+            self._set_status(t("status.queue_duplicate"))
 
     def _on_cancel(self) -> None:
         if not self._is_busy:
@@ -3453,6 +4152,8 @@ class YtDlpGuiApp:
                         ffmpeg_location=req.ffmpeg_location,
                         cookies_browser=req.cookies_browser,
                         log_cb=lambda msg: self._event_queue.put(("log", msg)),
+                        proxy=req.proxy,
+                        js_runtime=req.js_runtime,
                     )
 
                 if src_path is None or not src_path.is_file():
@@ -3853,6 +4554,43 @@ class YtDlpGuiApp:
             self._history_entries = clear_history()
             self._refresh_history_tree()
 
+    def _trigger_completion_notification(self, title: str) -> None:
+        if not self.config.notify_on_complete:
+            return
+        try:
+            self.root.bell()
+        except Exception:
+            pass
+        clean_title = (title or "Medya").strip()
+        note_title = t("notify.complete_title")
+        note_body = t("notify.complete_body", title=clean_title[:90])
+
+        def _notify_worker() -> None:
+            try:
+                if sys.platform == "linux" and shutil.which("notify-send"):
+                    subprocess.run(
+                        ["notify-send", "-a", BRAND_NAME, note_title, note_body],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=4,
+                    )
+                elif sys.platform == "darwin" and shutil.which("osascript"):
+                    safe_b = note_body.replace('"', "'")
+                    safe_t = note_title.replace('"', "'")
+                    subprocess.run(
+                        ["osascript", "-e", f'display notification "{safe_b}" with title "{safe_t}"'],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=4,
+                    )
+                elif sys.platform == "win32":
+                    import winsound  # type: ignore[import-not-found]
+                    winsound.MessageBeep(winsound.MB_ICONASTERISK)
+            except Exception:
+                pass
+
+        threading.Thread(target=_notify_worker, daemon=True).start()
+
     def _poll_queue(self) -> None:
         try:
             while True:
@@ -3867,11 +4605,15 @@ class YtDlpGuiApp:
             self._append_log(str(payload))
         elif kind == "info_ok":
             info: VideoInfo = payload
-            self._active_task_kind = None
-            self._set_busy(False, indeterminate=False)
-            self.var_progress.set(0.0)
+            self._is_fetching_info = False
+            self.btn_fetch.configure(state="normal")
+            if self._active_task_kind == "fetch":
+                self._active_task_kind = None
+                self._set_busy(False, indeterminate=False)
+                self.var_progress.set(0.0)
             self._video_info = info
             self._last_fetched_url = info.url
+            self._current_thumb_url = info.thumbnail_url
             self.lbl_preview_title.configure(style="PreviewTitle.TLabel")
             self.var_preview_title.set(info.title)
             if info.is_playlist:
@@ -3907,7 +4649,8 @@ class YtDlpGuiApp:
                 self._selected_multi_sub_langs = []
                 self._close_sub_lang_picker()
             self._refresh_subtitle_language_options()
-            self._set_download_button_state("ready")
+            if not self._is_busy:
+                self._set_download_button_state("ready")
             self._set_status(t("status.info_ready"), is_success=True)
             self._append_log(f"Bilgi alındı: {info.title} ({info.duration_str}) | {info.formats_summary}")
 
@@ -3918,13 +4661,54 @@ class YtDlpGuiApp:
                 else:
                     self._set_status("Bu bağlantıda seçilebilir oynatma listesi bulunamadı.")
 
-            if self._download_queue:
+            if self._download_queue and not self._is_busy:
                 self._start_next_queued_download()
+        elif kind == "info_err":
+            self._is_fetching_info = False
+            self.btn_fetch.configure(state="normal")
+            self._open_picker_after_fetch = False
+            if self._active_task_kind == "fetch":
+                self._active_task_kind = None
+                self._set_download_button_state("ready")
+                self._set_busy(False, indeterminate=False)
+                self.var_progress.set(0.0)
+                self.var_metrics.set("")
+            is_cancel = isinstance(payload, UserCancelledError) or self._cancel_event.is_set()
+            if is_cancel:
+                self._set_status("İşlem iptal edildi.")
+            else:
+                self._last_fetched_url = ""
+                friendly = translate_error(payload)
+                self._set_status(friendly, is_error=True)
+                self._append_log(f"HATA DETAYI (Bilgi): {payload}")
+        elif kind == "thumb_ok":
+            thumb_for_url, png_bytes = payload
+            if self._video_info and self._video_info.url == thumb_for_url:
+                try:
+                    photo = tk.PhotoImage(data=png_bytes, format="png")
+                    self._thumb_photo = photo
+                    self.lbl_thumb_preview.configure(image=photo)
+                    self.lbl_thumb_preview.grid(row=0, column=0, rowspan=3, sticky="nw", padx=(0, 12))
+                except tk.TclError:
+                    pass
+        elif kind == "deno_install_done":
+            ok, bin_path, err = payload
+            if ok and bin_path:
+                self.js_runtime = ("deno", Path(bin_path))
+                self._refresh_js_badge()
+                msg = t("status.deno_installed", path=bin_path)
+                self._set_status(msg, is_success=True)
+                self._append_log(msg)
+            else:
+                msg = t("status.deno_failed", error=err)
+                self._set_status(msg, is_error=True)
+                self._append_log(msg)
         elif kind == "progress":
             self._handle_progress(payload)
         elif kind == "download_ok":
             self._active_task_kind = None
             job_output_dir = str((self._active_download_meta or {}).get("output_dir") or self.var_output_dir.get().strip())
+            done_title = str((self._active_download_meta or {}).get("title") or "")
             self._set_busy(False, indeterminate=False)
             self.var_progress.set(100.0)
             self.var_metrics.set("%100")
@@ -3948,6 +4732,8 @@ class YtDlpGuiApp:
             completed_target = filepath if (filepath and Path(filepath).exists()) else job_output_dir
             if completed_target:
                 self._show_open_completed_button(completed_target)
+            if not self._download_queue:
+                self._trigger_completion_notification(filename or done_title)
 
             missing_langs = [str(x) for x in (sub_report.get("missing_langs") or []) if x]
             source_srt = str(sub_report.get("source_srt") or "")

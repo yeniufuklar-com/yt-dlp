@@ -34,3 +34,7 @@
 
 - Wechseln Sie über **🌐** oben rechts jederzeit zwischen allen 15 Sprachen.
 - Über **Auf Updates prüfen** aktualisieren Sie direkt aus `yeniufuklar-com/yt-dlp`.
+
+## v2.1.0
+
+- **Neu in v2.1.0:** **+ Zur Warteschlange** & **Stapel-URLs (.txt)**, **JS (Deno/Node)**-Erkennung, **Untertitel / Cover**-Modus, **Nach Kapiteln teilen**, Vorschaubild, **🌙/☀️ Dunkles Design**, Unterordner-/Dateinamenschema, Tempolimit, Proxy & Abschlussmeldung.

@@ -14,6 +14,7 @@
 - **Playlists & Verlauf:** Video-Auswahldialog, Pause/Fortsetzen mit Archiv, Warteschlange und Verlauf der letzten 20 Downloads.
 - **Zusatzfunktionen:** Zeitbereich-Zuschnitt (`MM:SS`), SponsorBlock, Cover/Metadaten, Browser-Cookies und `curl_cffi`.
 - **15-Sprachen-UI (inkl. RTL):** Sofortiger Sprachwechsel ohne Neustart.
+- **Neu in v2.1.0:** **+ Zur Warteschlange** & **Stapel-URLs (.txt)**, **JS (Deno/Node)**-Erkennung, **Untertitel / Cover**-Modus, **Nach Kapiteln teilen**, Vorschaubild, **🌙/☀️ Dunkles Design**, Unterordner-/Dateinamenschema, Tempolimit, Proxy & Abschlussmeldung.
 
 ## Schnellinstallation
 

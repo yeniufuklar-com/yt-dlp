@@ -95,6 +95,11 @@ if /I not "%SRC_DIR%"=="!INSTALL_DIR!" (
     ) else if exist "%SRC_DIR%\gui\installer\install_ffmpeg.bat" (
         copy /Y "%SRC_DIR%\gui\installer\install_ffmpeg.bat" "!INSTALL_DIR!\install_ffmpeg.bat" >nul
     )
+    if exist "%SRC_DIR%\install_deno.bat" (
+        copy /Y "%SRC_DIR%\install_deno.bat" "!INSTALL_DIR!\install_deno.bat" >nul
+    ) else if exist "%SRC_DIR%\gui\installer\install_deno.bat" (
+        copy /Y "%SRC_DIR%\gui\installer\install_deno.bat" "!INSTALL_DIR!\install_deno.bat" >nul
+    )
 
     if defined CONFIG_BACKUP (
         if exist "!CONFIG_BACKUP!" (
@@ -157,6 +162,24 @@ if not %errorlevel%==0 (
         ) else (
             echo   Daha sonra "!INSTALL_DIR!\install_ffmpeg.bat" betigini calistirabilir veya:
             echo   winget install -e --id Gyan.FFmpeg
+        )
+    )
+)
+
+where deno >nul 2>&1
+if %ERRORLEVEL% NEQ 0 (
+    where node >nul 2>&1
+    if %ERRORLEVEL% NEQ 0 (
+        if not exist "!INSTALL_DIR!\deno\deno.exe" (
+            echo.
+            echo [BILGI] YouTube tam formatlari ^(EJS^) icin Deno veya Node.js onerilir.
+            set "INSTALL_DN=E"
+            set /p "INSTALL_DN=Tasinabilir Deno simdi kurulsun mu? [E/h]: "
+            if /I "!INSTALL_DN!"=="E" (
+                if exist "!INSTALL_DIR!\install_deno.bat" call "!INSTALL_DIR!\install_deno.bat" --auto
+            ) else (
+                echo   Daha sonra "!INSTALL_DIR!\install_deno.bat" betigini calistirabilirsiniz.
+            )
         )
     )
 )

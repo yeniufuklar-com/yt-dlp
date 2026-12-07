@@ -34,3 +34,7 @@
 
 - Alterne entre 15 idiomas pelo menu **🌐** no canto superior direito.
 - Clique em **Verificar Atualizações** para atualizar via `yeniufuklar-com/yt-dlp`.
+
+## v2.1.0
+
+- **Novidades na v2.1.0:** **+ Na fila** e **Em lote (.txt)**, detecção/instalação **JS (Deno/Node)**, modo **Legendas / Capa**, **Dividir por capítulos**, miniatura, **🌙/☀️ Tema escuro**, modelos de nome, limite de velocidade, Proxy e notificação.

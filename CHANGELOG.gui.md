@@ -4,6 +4,16 @@ All notable changes to the **Yeni Ufuklar - YouTube İndirici** desktop GUI fork
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - 2026-12-07
+
+### Added
+- **Live Queueing & Batch URL Import:** Decoupled URL/metadata fetching from active downloads so users can inspect new links and click **+ Add to Queue** while a download runs; added **Batch Add** (`.txt` / multi-line URLs) and **Queue Manager** (reorder/remove) dialogs.
+- **YouTube JS Runtime (`Deno/Node/Bun/QuickJS`) Support (`gui/js_runtime.py`):** Auto-detects installed JS runtimes and passes `js_runtimes` to `yt-dlp`; added clickable header **JS** status badge with 1-click portable Deno installer plus `gui/installer/install_deno.bat` & `install_deno.sh`.
+- **Subtitles / Cover Only Mode:** Added 3rd mode (`subs_only`) using `skip_download` + thumbnail JPG conversion without touching download archives.
+- **Split Chapters & Flexible Naming Layout:** Added **Split by chapters** (`FFmpegSplitChapters` with chapter `outtmpl`), **Create subfolder** toggle, and selectable filename templates (`Title`, `Channel - Title`, `Date - Title`, `Index - Title`).
+- **Thumbnail Preview & Live Dark Mode:** Added clickable 160x90 video cover thumbnail preview in the URL card and instant **🌙/☀️** Light/Dark theme switching persisted in `config.json`.
+- **Bandwidth Limit, Proxy & Completion Notifications:** Added configurable download rate limit (`ratelimit`), optional HTTP/SOCKS5 `proxy` across info/download/subtitle-fallback calls, and desktop/sound completion notification.
+
 ## [2.0.1] - 2026-12-07
 
 ### Changed

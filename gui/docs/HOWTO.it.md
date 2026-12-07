@@ -34,3 +34,7 @@
 
 - Cambia tra 15 lingue dal menu **🌐** in alto a destra.
 - Usa **Controlla Aggiornamenti** per aggiornare da `yeniufuklar-com/yt-dlp`.
+
+## v2.1.0
+
+- **Novità in v2.1.0:** **+ Aggiungi in coda** e **Aggiungi elenco (.txt)**, rilevamento/installazione **JS (Deno/Node)**, modalità **Sottotitoli / Cover**, **Dividi per capitoli**, anteprima copertina, **🌙/☀️ Tema scuro**, modelli nome, limite velocità, Proxy e notifica.

@@ -14,6 +14,7 @@
 - **Playlists, Fila e Histórico:** Seletor visual de vídeos, pausa/retomada com arquivo e histórico de 20 itens.
 - **Recursos Avançados:** Recorte por tempo (`MM:SS`), SponsorBlock, capa/metadados, cookies e `curl_cffi`.
 - **Interface em 15 Idiomas:** Troca instantânea sem reiniciar.
+- **Novidades na v2.1.0:** **+ Na fila** e **Em lote (.txt)**, detecção/instalação **JS (Deno/Node)**, modo **Legendas / Capa**, **Dividir por capítulos**, miniatura, **🌙/☀️ Tema escuro**, modelos de nome, limite de velocidade, Proxy e notificação.
 
 ## Instalação Rápida
 

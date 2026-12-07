@@ -117,6 +117,13 @@ elif [ -f "$SRC_DIR/gui/installer/install_ffmpeg.sh" ]; then
   cp -f "$SRC_DIR/gui/installer/install_ffmpeg.sh" "$INSTALL_DIR/install_ffmpeg.sh"
   chmod +x "$INSTALL_DIR/install_ffmpeg.sh"
 fi
+if [ -f "$SRC_DIR/install_deno.sh" ]; then
+  cp -f "$SRC_DIR/install_deno.sh" "$INSTALL_DIR/install_deno.sh"
+  chmod +x "$INSTALL_DIR/install_deno.sh"
+elif [ -f "$SRC_DIR/gui/installer/install_deno.sh" ]; then
+  cp -f "$SRC_DIR/gui/installer/install_deno.sh" "$INSTALL_DIR/install_deno.sh"
+  chmod +x "$INSTALL_DIR/install_deno.sh"
+fi
 
 if [ -n "$CONFIG_BACKUP" ] && [ -f "$CONFIG_BACKUP" ]; then
   cp -f "$CONFIG_BACKUP" "$INSTALL_DIR/gui/config.json"
@@ -227,5 +234,23 @@ if ! command -v ffmpeg >/dev/null 2>&1 && [ ! -f "$INSTALL_DIR/ffmpeg/ffmpeg" ];
   else
     echo "  Otomatik kurulum için: $INSTALL_DIR/install_ffmpeg.sh"
     echo "  Ubuntu/Debian      : sudo apt install ffmpeg"
+  fi
+fi
+
+if ! command -v deno >/dev/null 2>&1 && ! command -v node >/dev/null 2>&1 && ! command -v bun >/dev/null 2>&1 && [ ! -x "$INSTALL_DIR/deno/deno" ]; then
+  echo
+  echo "[BİLGİ] YouTube EJS doğrulaması için Deno veya Node.js önerilir."
+  if [ -t 0 ] && [ -x "$INSTALL_DIR/install_deno.sh" ]; then
+    read -r -p "Taşınabilir Deno şimdi kurulsun mu? [e/H]: " DENO_ANS
+    case "$DENO_ANS" in
+      [EeYy]*)
+        "$INSTALL_DIR/install_deno.sh" --auto || true
+        ;;
+      *)
+        echo "  Daha sonra kurmak için: $INSTALL_DIR/install_deno.sh"
+        ;;
+    esac
+  else
+    echo "  Otomatik kurulum için: $INSTALL_DIR/install_deno.sh"
   fi
 fi

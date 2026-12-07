@@ -363,6 +363,8 @@ def download_temp_source_srt(
     ffmpeg_location: str | None = None,
     cookies_browser: str = "none",
     log_cb: Callable[[str], None] | None = None,
+    proxy: str = "",
+    js_runtime: tuple[str, str] | None = None,
 ) -> Path | None:
     """Videonun tek bir orijinal altyazısını geçici klasöre .srt olarak indirir."""
     temp_dir.mkdir(parents=True, exist_ok=True)
@@ -380,6 +382,11 @@ def download_temp_source_srt(
     }
     if cookies_browser and cookies_browser != "none":
         opts["cookiesfrombrowser"] = (cookies_browser, None, None, None)
+    if proxy and proxy.strip():
+        opts["proxy"] = proxy.strip()
+    if js_runtime and js_runtime[0]:
+        rt_name, rt_path = js_runtime
+        opts["js_runtimes"] = {rt_name: {"path": rt_path} if rt_path else {}}
     if ffmpeg_location:
         opts["ffmpeg_location"] = ffmpeg_location
         opts["postprocessors"] = [

@@ -14,6 +14,7 @@
 - **Playlists & Historique :** Sélecteur visuel, pause/reprise avec archive, file d'attente et historique des 20 derniers téléchargements.
 - **Outils avancés :** Découpe temporelle (`MM:SS`), SponsorBlock, métadonnées/pochette, cookies navigateur et `curl_cffi`.
 - **Interface 15 langues (avec RTL) :** Changement de langue instantané sans redémarrage.
+- **Nouveau en v2.1.0 :** **+ File d'attente** & **Ajout par lot (.txt)**, détection/installation **JS (Deno/Node)**, mode **Sous-titres / Image**, **Découper par chapitres**, miniature, **🌙/☀️ Thème sombre**, modèles de nom, limite débit, Proxy et notification.
 
 ## Installation rapide
 

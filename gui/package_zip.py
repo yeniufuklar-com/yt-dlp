@@ -113,6 +113,18 @@ def create_zip_package(
             f"{prefix}/install_ffmpeg.sh",
             executable=True,
         )
+        _add_file_to_zip(
+            zf,
+            installer_dir / "install_deno.bat",
+            f"{prefix}/install_deno.bat",
+            executable=False,
+        )
+        _add_file_to_zip(
+            zf,
+            installer_dir / "install_deno.sh",
+            f"{prefix}/install_deno.sh",
+            executable=True,
+        )
 
         # Kök metadata ve belge dosyaları
         for top_file in (

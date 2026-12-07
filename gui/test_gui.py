@@ -45,11 +45,13 @@ from gui.backend import (  # noqa: E402
     format_duration,
     format_playlist_range,
     parse_playlist_range,
+    parse_rate_limit,
     parse_timestamp,
     strip_ansi,
     translate_error,
 )
 from gui.config import AppConfig, find_ffmpeg, load_config, save_config  # noqa: E402
+from gui.js_runtime import find_js_runtime  # noqa: E402
 from gui.history import (  # noqa: E402
     HistoryEntry,
     add_history_entry,
@@ -1700,8 +1702,11 @@ class UpdaterTests(unittest.TestCase):
 
         tr_data = load_locale("tr")
         expected_keys = set(tr_data.keys())
-        self.assertGreaterEqual(len(expected_keys), 188)
+        self.assertGreaterEqual(len(expected_keys), 236)
         self.assertIn("dialog.about_btn_sites", expected_keys)
+        self.assertIn("mode.subs_only", expected_keys)
+        self.assertIn("btn.queue_add", expected_keys)
+        self.assertIn("badge.js_ok", expected_keys)
         tr_placeholders = {
             k: set(re.findall(r"\{([a-zA-Z0-9_]+)\}", v))
             for k, v in tr_data.items()
@@ -1731,6 +1736,7 @@ class UpdaterTests(unittest.TestCase):
         chg_txt = (REPO_ROOT / "CHANGELOG.gui.md").read_text(encoding="utf-8")
         self.assertIn("2.0.0", chg_txt)
         self.assertIn("2.0.1", chg_txt)
+        self.assertIn("2.1.0", chg_txt)
         sites_file = REPO_ROOT / "supportedsites.md"
         self.assertTrue(sites_file.is_file())
         self.assertIn("**SPWN**", sites_file.read_text(encoding="utf-8"))
@@ -1771,11 +1777,122 @@ class UpdaterTests(unittest.TestCase):
                 names = set(zf.namelist())
                 self.assertIn("yt-dlp-gui/install_ffmpeg.bat", names)
                 self.assertIn("yt-dlp-gui/install_ffmpeg.sh", names)
+                self.assertIn("yt-dlp-gui/install_deno.bat", names)
+                self.assertIn("yt-dlp-gui/install_deno.sh", names)
                 self.assertIn("yt-dlp-gui/CHANGELOG.gui.md", names)
                 self.assertIn("yt-dlp-gui/README.yt-dlp.md", names)
                 self.assertIn("yt-dlp-gui/supportedsites.md", names)
                 self.assertIn("yt-dlp-gui/gui/locales/tr.json", names)
                 self.assertIn("yt-dlp-gui/gui/docs/HOWTO.en.md", names)
+
+    def test_config_v21_new_fields_roundtrip_and_normalization(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.json"
+            cfg = AppConfig(
+                download_dir=tmp,
+                mode="subs_only",
+                theme="dark",
+                create_subfolder=False,
+                filename_template="uploader_title",
+                split_chapters=True,
+                rate_limit="5M",
+                proxy="socks5://127.0.0.1:9050",
+                notify_on_complete=False,
+            )
+            self.assertTrue(save_config(cfg, config_path=cfg_path))
+            loaded = load_config(config_path=cfg_path)
+            self.assertEqual(loaded.mode, "subs_only")
+            self.assertEqual(loaded.theme, "dark")
+            self.assertFalse(loaded.create_subfolder)
+            self.assertEqual(loaded.filename_template, "uploader_title")
+            self.assertTrue(loaded.split_chapters)
+            self.assertEqual(loaded.rate_limit, "5M")
+            self.assertEqual(loaded.proxy, "socks5://127.0.0.1:9050")
+            self.assertFalse(loaded.notify_on_complete)
+
+            bad = AppConfig(mode="invalid", theme="purple", filename_template="bad_tpl").normalized()
+            self.assertEqual(bad.mode, "video")
+            self.assertEqual(bad.theme, "light")
+            self.assertEqual(bad.filename_template, "title")
+
+    def test_js_runtime_discovery_and_deno_installers(self) -> None:
+        deno_bat = REPO_ROOT / "gui" / "installer" / "install_deno.bat"
+        deno_bat_bytes = deno_bat.read_bytes()
+        self.assertIn(b"\r\n", deno_bat_bytes)
+        self.assertNotIn(b"\n", deno_bat_bytes.replace(b"\r\n", b""))
+        self.assertIn("DenoLand.Deno", deno_bat_bytes.decode("utf-8"))
+
+        deno_sh = REPO_ROOT / "gui" / "installer" / "install_deno.sh"
+        self.assertTrue(deno_sh.is_file())
+        self.assertIn("deno-", deno_sh.read_text(encoding="utf-8"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = Path(tmp)
+            exe_name = "deno.exe" if sys.platform == "win32" else "deno"
+            fake_deno = app_dir / "deno" / exe_name
+            fake_deno.parent.mkdir(parents=True, exist_ok=True)
+            fake_deno.write_text("", encoding="utf-8")
+            with mock.patch("gui.js_runtime.get_app_dir", return_value=app_dir):
+                found = find_js_runtime()
+            self.assertIsNotNone(found)
+            assert found is not None
+            self.assertEqual(found[0], "deno")
+            self.assertEqual(found[1], fake_deno)
+
+    def test_v21_subs_only_split_chapters_templates_rate_limit_proxy(self) -> None:
+        # 1. Rate limit parser
+        self.assertIsNone(parse_rate_limit(""))
+        self.assertIsNone(parse_rate_limit("0"))
+        self.assertIsNone(parse_rate_limit("Sınırsız"))
+        self.assertEqual(parse_rate_limit("500K"), 500 * 1024)
+        self.assertEqual(parse_rate_limit("2M"), 2 * 1024 * 1024)
+        self.assertEqual(parse_rate_limit("5 MB/s"), 5 * 1024 * 1024)
+        with self.assertRaises(ValueError):
+            parse_rate_limit("abc")
+
+        # 2. Subtitles / cover mode
+        req_sub = DownloadRequest(
+            url="https://www.youtube.com/watch?v=abc",
+            output_dir="/tmp/dl",
+            mode="subs_only",
+            ffmpeg_location="/usr/bin/ffmpeg",
+            download_subs=True,
+            sub_langs="tr,en",
+            download_archive="/tmp/dl/arch.txt",
+            proxy="http://127.0.0.1:8080",
+            rate_limit="2M",
+            js_runtime=("deno", "/tmp/deno"),
+        )
+        opts_sub = build_ydl_options(req_sub)
+        self.assertTrue(opts_sub["skip_download"])
+        self.assertTrue(opts_sub["writethumbnail"])
+        self.assertNotIn("download_archive", opts_sub)
+        self.assertEqual(opts_sub["proxy"], "http://127.0.0.1:8080")
+        self.assertEqual(opts_sub["ratelimit"], 2 * 1024 * 1024)
+        self.assertEqual(opts_sub["js_runtimes"], {"deno": {"path": "/tmp/deno"}})
+        pp_keys_sub = [p["key"] for p in opts_sub["postprocessors"]]
+        self.assertIn("FFmpegThumbnailsConvertor", pp_keys_sub)
+        self.assertIn("FFmpegSubtitlesConvertor", pp_keys_sub)
+
+        # 3. Split chapters requires FFmpeg, produces chapter outtmpl dict without [id]
+        with self.assertRaises(RuntimeError):
+            build_ydl_options(DownloadRequest(url="https://x.y/z", output_dir="/tmp/dl", split_chapters=True))
+
+        opts_chap = build_ydl_options(
+            DownloadRequest(
+                url="https://x.y/z",
+                output_dir="/tmp/dl",
+                ffmpeg_location="/usr/bin/ffmpeg",
+                split_chapters=True,
+                create_subfolder=False,
+                filename_template="uploader_title",
+            )
+        )
+        self.assertIsInstance(opts_chap["outtmpl"], dict)
+        self.assertIn("uploader,channel", opts_chap["outtmpl"]["default"])
+        self.assertIn("section_number", opts_chap["outtmpl"]["chapter"])
+        self.assertNotIn("[%(id)s]", opts_chap["outtmpl"]["chapter"])
+        self.assertIn("FFmpegSplitChapters", [p["key"] for p in opts_chap["postprocessors"]])
 
 
 if __name__ == "__main__":

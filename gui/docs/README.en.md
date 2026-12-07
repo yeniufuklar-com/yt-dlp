@@ -14,6 +14,7 @@
 - **Playlists, Queue & History:** Visual playlist checkbox picker, pause/resume archive support, download queue, and 20-item history.
 - **Power Tools:** Time-range clipping (`MM:SS`), SponsorBlock cut, cover/metadata embedding, browser cookies, and `curl_cffi` browser impersonation.
 - **15-Language Live UI (with RTL):** Switch languages on the fly without restarting; full RTL text support for Arabic & Persian.
+- **New in v2.1.0:** Live **+ Add to Queue** & **Batch Add (.txt)**, **JS (Deno/Node)** auto-detection & 1-click installer, **Subtitles / Cover** mode, **Split Chapters**, clickable cover thumbnail, **🌙/☀️ Dark Mode**, subfolder & filename templates, bandwidth limit, Proxy, and completion alert.
 
 ## Quick Installation
 

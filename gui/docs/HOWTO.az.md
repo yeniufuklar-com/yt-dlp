@@ -34,3 +34,7 @@
 
 - Sağ yuxarıdakı **🌐** menyusundan 15 dil arasında ani keçid edin.
 - **Yeniləmə Yoxlaması** ilə `yeniufuklar-com/yt-dlp` üzərindən birbaşa yeniləyin.
+
+## v2.1.0
+
+- **v2.1.0 Yenilikləri:** Canlı **+ Növbəyə əlavə et** və **Toplu Əlavə (.txt)**, **JS (Deno/Node)** tanıma/qurma, **Altyazı / Qapaq** rejimi, **Bölümlərə ayır**, qapaq önbaxışı, **🌙/☀️ Tünd mövzu**, fayl adı şablonu, sürət limiti, Proksi və bildiriş.

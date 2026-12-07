@@ -14,6 +14,7 @@
 - **Oynatma Listesi ve Kuyruk Yönetimi:** Video seçici pop-up, akıllı duraklat/devam et arşivi, kuyruk ve son 20 indirme geçmişi.
 - **Ek Seçenekler:** Zaman aralığı kesme (`DD:SS`), SponsorBlock reklam kesme, kapak/metadata gömme, tarayıcı çerezi seçimi ve `curl_cffi` tarayıcı taklidi.
 - **15 Dilli Canlı Arayüz (RTL Destekli):** Sağ üst menüden yeniden başlatma gerektirmeden anında dil değişimi.
+- **v2.1.0 Yenilikleri:** Aktif indirme sırasında **+ Kuyruğa Ekle** & **Toplu Ekle (.txt)**, **JS (Deno/Node)** otomatik algılama/tek tıkla kurulum, **Altyazı / Kapak** modu, **Bölümlere Ayır (Chapters)**, 160x90 kapak önizlemesi, **🌙/☀️ Koyu Tema**, esnek dosya adı/alt klasör, hız sınırı, Proxy ve tamamlanma bildirimi.
 
 ## Hızlı Kurulum
 

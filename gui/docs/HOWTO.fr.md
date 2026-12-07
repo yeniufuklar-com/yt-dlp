@@ -34,3 +34,7 @@
 
 - Changez parmi 15 langues en direct via **🌐** en haut à droite.
 - Cliquez sur **Vérifier les mises à jour** pour mettre à jour depuis `yeniufuklar-com/yt-dlp`.
+
+## v2.1.0
+
+- **Nouveau en v2.1.0 :** **+ File d'attente** & **Ajout par lot (.txt)**, détection/installation **JS (Deno/Node)**, mode **Sous-titres / Image**, **Découper par chapitres**, miniature, **🌙/☀️ Thème sombre**, modèles de nom, limite débit, Proxy et notification.

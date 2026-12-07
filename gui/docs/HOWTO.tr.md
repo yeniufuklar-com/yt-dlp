@@ -37,3 +37,9 @@
 
 - Sağ üstteki **🌐 Dil** menüsünden 15 dil arasında anında geçiş yapabilirsiniz (Arapça ve Farsça otomatik sağdan sola hizalanır).
 - Sağ üstteki **Güncelleme Kontrolü** düğmesi yeni sürüm olduğunda kırmızıya döner ve tek tıkla yerinde güncelleme yapar.
+
+## 7. Kuyruk, Bölümler, Kapak Önizleme ve Koyu Tema (v2.1.0)
+
+- **İndirme Sırasında Kuyruğa Ekle & Toplu Ekle:** İndirme devam ederken URL kutusu aktif kalır; yeni bağlantıyı getirip **+ Kuyruğa Ekle**'ye basabilir veya **Toplu Ekle** ile `.txt`/çok satırlı liste ekleyebilirsiniz. Kuyruk satırındaki **Kuyruk (N)** düğmesinden sıralamayı yönetebilirsiniz.
+- **Altyazı / Kapak Modu & Bölümlere Ayır:** Videoyu indirmeden saniyeler içinde yalnızca `.srt` altyazıları ve kapak resmini çekin; **Ek Seçenekler** altında **Bölümlere ayır (Chapters)**, **Alt klasör oluştur** ve **Dosya Adı** şablonunu (`Başlık`, `Kanal - Başlık`, `Tarih - Başlık`) ayarlayın.
+- **JS Runtime (Deno), Koyu Tema & Ağ:** Üst bardaki **JS** rozetinden tek tıkla Deno kurabilir, **🌙/☀️** düğmesiyle Koyu/Açık temaya geçebilir, Ek Seçenekler'de hız sınırı, Proxy ve tamamlanma bildirimi belirleyebilirsiniz.

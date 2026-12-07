@@ -37,3 +37,9 @@
 
 - Use the top-right **🌐 Language** dropdown to switch between 15 languages live.
 - Click **Check Updates** anytime to pull the latest improvements from `yeniufuklar-com/yt-dlp`.
+
+## 7. Live Queue, Chapters, Cover Preview & Dark Mode (v2.1.0)
+
+- **Queue While Downloading & Batch Add:** Keep browsing and pasting URLs while a download runs and click **+ Add to Queue**, or use **Batch Add** to load multi-line URLs / `.txt` files and reorder jobs via **Queue (N)**.
+- **Subtitles / Cover Mode & Split Chapters:** Download only `.srt` subtitles and cover JPG without media, or split videos by chapter markers via FFmpeg and customize **Create subfolder** / **Filename** templates.
+- **JS Runtime (Deno), Dark Mode & Network:** Click the **JS** header badge for 1-click Deno setup, toggle **🌙/☀️** for Dark Mode, and configure **Speed Limit**, **Proxy**, and completion chime under **Advanced Options**.

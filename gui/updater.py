@@ -806,6 +806,7 @@ def apply_zip_source_update(
             "README.md",
             "README.yt-dlp.md",
             "CHANGELOG.gui.md",
+            "supportedsites.md",
         }
         with zipfile.ZipFile(tmp_zip, "r") as zf:
             members = zf.infolist()

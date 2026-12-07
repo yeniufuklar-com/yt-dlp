@@ -1,5 +1,5 @@
 {
-  "app.subtitle": "YouTube-Downloader",
+  "app.subtitle": "Medien-Downloader",
   "app.version": "Version {version}",
   "btn.update": "Nach Updates suchen",
   "btn.update_available": "Update verfügbar ({version})",
@@ -118,6 +118,7 @@
   "dialog.about_attribution": "Basiert auf yt-dlp (The Unlicense / Public Domain).\nZusammenführen und Konvertieren nutzt FFmpeg (LGPL/GPL).\nBrowser-Impersonation durch curl_cffi (MIT).",
   "dialog.about_btn_repo": "Yeni Ufuklar GitHub",
   "dialog.about_btn_upstream": "yt-dlp Projekt",
+  "dialog.about_btn_sites": "Unterstützte Websites (1.700+)",
   "dialog.ffmpeg_title": "FFmpeg-Informationen",
   "dialog.ffmpeg_ok": "FFmpeg ist aktiv:\n{path}\n\nAlle Merge-, Untertitel-, Schnitt- und Audiofunktionen sind verfügbar.",
   "dialog.ffmpeg_missing": "FFmpeg nicht gefunden.\n\n1. install_ffmpeg im Programmordner ausführen.\n2. Windows: winget install -e --id Gyan.FFmpeg\n3. Portable ffmpeg in den Unterordner 'ffmpeg' legen.",
@@ -148,7 +149,7 @@
   "tip.about": "Zeigt Version, yt-dlp-Hinweis und Lizenzen.",
   "tip.update": "Prüft auf neue Versionen (rot = Update verfügbar, grün = aktuell).",
   "tip.ffmpeg_badge": "Zeigt Status und Einrichtung von FFmpeg.",
-  "tip.url": "YouTube-Video- oder Playlist-Link hier einfügen.",
+  "tip.url": "Geben Sie eine Video-, Audio- oder Playlist-URL von YouTube oder über 1.700 unterstützten Websites ein.",
   "tip.paste": "Fügt aus der Zwischenablage ein und lädt Infos.",
   "tip.clear_url": "Leert das Linkfeld und die Vorschau.",
   "tip.fetch": "Listet Auflösungen, Formate, Audiospuren und Untertitel.",

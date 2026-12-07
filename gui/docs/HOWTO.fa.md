@@ -1,10 +1,12 @@
-# Yeni Ufuklar - دانلودر یوتیوب · راهنمای استفاده
+# Yeni Ufuklar - دانلودر رسانه · راهنمای استفاده
 
 🌐 [Türkçe](HOWTO.tr.md) · [English](HOWTO.en.md) · [Deutsch](HOWTO.de.md) · [Français](HOWTO.fr.md) · [العربية](HOWTO.ar.md) · [Русский](HOWTO.ru.md) · [فارسی](HOWTO.fa.md) · [Ελληνικά](HOWTO.el.md) · [Italiano](HOWTO.it.md) · [Español](HOWTO.es.md) · [Azərbaycan](HOWTO.az.md) · [Português](HOWTO.pt.md) · [中文](HOWTO.zh.md) · [日本語](HOWTO.ja.md) · [हिन्दी](HOWTO.hi.md)
 
+🌍 **[سایت‌های پشتیبانی‌شده (+۱۷۰۰)](../../supportedsites.md)**
+
 ## 1. شروع سریع
 
-- لینک ویدیو یا لیست پخش یوتیوب را در کادر **نشانی رسانه (URL)** وارد یا **چسباندن** را بزنید.
+- پیوندی از یوتیوب یا [بیش از ۱۷۰۰ سایت پشتیبانی‌شده](../../supportedsites.md) را در **نشانی رسانه (URL)** وارد یا **چسباندن** را بزنید.
 - با **دریافت اطلاعات** کیفیت‌ها، دوبله‌ها و زیرنویس‌ها بارگذاری می‌شوند.
 - پوشه مقصد را انتخاب کرده و **شروع دانلود** را بزنید.
 

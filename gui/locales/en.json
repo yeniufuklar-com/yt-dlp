@@ -1,5 +1,5 @@
 {
-  "app.subtitle": "YouTube Downloader",
+  "app.subtitle": "Media Downloader",
   "app.version": "Version {version}",
   "btn.update": "Check for Updates",
   "btn.update_available": "Update Available ({version})",
@@ -118,6 +118,7 @@
   "dialog.about_attribution": "Built on the yt-dlp core engine (The Unlicense / Public Domain).\nMedia merging and subtitle conversion use FFmpeg (LGPL/GPL).\nBrowser impersonation is provided by curl_cffi (MIT).",
   "dialog.about_btn_repo": "Yeni Ufuklar GitHub",
   "dialog.about_btn_upstream": "yt-dlp Project",
+  "dialog.about_btn_sites": "Supported Sites (1,700+)",
   "dialog.ffmpeg_title": "FFmpeg Information",
   "dialog.ffmpeg_ok": "FFmpeg is active and ready:\n{path}\n\nHigh-res muxing, MKV remuxing, clip trimming, subtitle/cover embedding, and MP3/WAV/FLAC conversion are enabled.",
   "dialog.ffmpeg_missing": "FFmpeg not found.\n\nOptions:\n1. Run the install_ffmpeg script in the install folder.\n2. On Windows: winget install -e --id Gyan.FFmpeg\n3. Place portable ffmpeg binary in the 'ffmpeg' subfolder next to the app.",
@@ -148,7 +149,7 @@
   "tip.about": "Shows app version, yt-dlp attribution, and open-source licenses.",
   "tip.update": "Checks for updates (red = update available, green = up to date).",
   "tip.ffmpeg_badge": "Shows FFmpeg availability and setup instructions.",
-  "tip.url": "Enter the YouTube video, Shorts, or playlist URL here.",
+  "tip.url": "Enter a video, audio, or playlist URL from YouTube or 1,700+ supported sites.",
   "tip.paste": "Pastes URL from clipboard and fetches info automatically.",
   "tip.clear_url": "Clears the URL box and resets preview info.",
   "tip.fetch": "Previews resolutions, formats, dub tracks, and subtitles.",

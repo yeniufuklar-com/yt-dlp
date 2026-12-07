@@ -1,5 +1,5 @@
 {
-  "app.subtitle": "تنزيل يوتيوب",
+  "app.subtitle": "منزّل الوسائط",
   "app.version": "الإصدار {version}",
   "btn.update": "التحقق من التحديثات",
   "btn.update_available": "يتوفر تحديث ({version})",
@@ -118,6 +118,7 @@
   "dialog.about_attribution": "مبني على نواة yt-dlp (ترخيص The Unlicense / ملكية عامة).\nيتم الدمج والتحويل عبر FFmpeg (LGPL/GPL).\nمحاكاة المتصفح عبر curl_cffi (MIT).",
   "dialog.about_btn_repo": "Yeni Ufuklar GitHub",
   "dialog.about_btn_upstream": "مشروع yt-dlp",
+  "dialog.about_btn_sites": "المواقع المدعومة (+1700)",
   "dialog.ffmpeg_title": "معلومات FFmpeg",
   "dialog.ffmpeg_ok": "FFmpeg جاهز ويعمل:\n{path}",
   "dialog.ffmpeg_missing": "لم يتم العثور على FFmpeg.\n\nشغّل install_ffmpeg أو ثبت FFmpeg عبر winget.",
@@ -148,7 +149,7 @@
   "tip.about": "يعرض الإصدار ومعلومات الترخيص.",
   "tip.update": "يتحقق من توفر تحديثات جديدة.",
   "tip.ffmpeg_badge": "يعرض حالة FFmpeg.",
-  "tip.url": "أدخل رابط فيديو أو قائمة يوتيوب.",
+  "tip.url": "أدخل رابط فيديو أو صوت أو قائمة تشغيل من يوتيوب أو أكثر من 1700 موقع مدعوم.",
   "tip.paste": "يلصق الرابط ويجلب المعلومات.",
   "tip.clear_url": "يمسح الرابط والمعاينة.",
   "tip.fetch": "يجلب الدقة والصيغ واللغات والترجمات.",

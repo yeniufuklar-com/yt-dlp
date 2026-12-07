@@ -1,10 +1,12 @@
-# Yeni Ufuklar - YouTube-Downloader · Kurzanleitung
+# Yeni Ufuklar - Medien-Downloader · Kurzanleitung
 
 🌐 [Türkçe](HOWTO.tr.md) · [English](HOWTO.en.md) · [Deutsch](HOWTO.de.md) · [Français](HOWTO.fr.md) · [العربية](HOWTO.ar.md) · [Русский](HOWTO.ru.md) · [فارسی](HOWTO.fa.md) · [Ελληνικά](HOWTO.el.md) · [Italiano](HOWTO.it.md) · [Español](HOWTO.es.md) · [Azərbaycan](HOWTO.az.md) · [Português](HOWTO.pt.md) · [中文](HOWTO.zh.md) · [日本語](HOWTO.ja.md) · [हिन्दी](HOWTO.hi.md)
 
+🌍 **[Unterstützte Websites (1.700+)](../../supportedsites.md)**
+
 ## 1. Schnellstart
 
-- Fügen Sie einen YouTube-Video- oder Playlist-Link in **Medien-URL** ein (oder klicken Sie auf **Einfügen**).
+- Fügen Sie einen Video-, Audio- oder Playlist-Link von YouTube oder [1.700+ unterstützten Websites](../../supportedsites.md) in **Medien-URL** ein (oder klicken Sie auf **Einfügen**).
 - Mit **Info abrufen** werden Auflösungen, Audiospuren und Untertitel geladen.
 - Wählen Sie einen Zielordner und klicken Sie auf **Download starten**.
 

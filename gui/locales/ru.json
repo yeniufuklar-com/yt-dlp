@@ -1,5 +1,5 @@
 {
-  "app.subtitle": "Загрузчик YouTube",
+  "app.subtitle": "Загрузчик медиа",
   "app.version": "Версия {version}",
   "btn.update": "Проверить обновления",
   "btn.update_available": "Доступно обновление ({version})",
@@ -118,6 +118,7 @@
   "dialog.about_attribution": "Основано на yt-dlp (The Unlicense / Общественное достояние).\nОбработка медиа и субтитров — FFmpeg (LGPL/GPL).\nИмитация браузера — curl_cffi (MIT).",
   "dialog.about_btn_repo": "Yeni Ufuklar GitHub",
   "dialog.about_btn_upstream": "Проект yt-dlp",
+  "dialog.about_btn_sites": "Поддерживаемые сайты (1700+)",
   "dialog.ffmpeg_title": "Информация о FFmpeg",
   "dialog.ffmpeg_ok": "FFmpeg активен:\n{path}",
   "dialog.ffmpeg_missing": "FFmpeg не найден.\n\nЗапустите install_ffmpeg или установите FFmpeg вручную.",
@@ -148,7 +149,7 @@
   "tip.about": "Показывает версию, атрибуцию yt-dlp и лицензии.",
   "tip.update": "Проверяет наличие обновлений.",
   "tip.ffmpeg_badge": "Показывает статус FFmpeg.",
-  "tip.url": "Вставьте ссылку на видео или плейлист YouTube.",
+  "tip.url": "Введите URL видео, аудио или плейлиста с YouTube или с любого из 1700+ поддерживаемых сайтов.",
   "tip.paste": "Вставляет ссылку и сразу получает информацию.",
   "tip.clear_url": "Очищает поле ссылки и предпросмотр.",
   "tip.fetch": "Загружает доступные качества, форматы, аудио и субтитры.",

@@ -1,10 +1,12 @@
-# Yeni Ufuklar - YouTube ダウンローダー · 操作ガイド
+# Yeni Ufuklar - メディアダウンローダー · 操作ガイド
 
 🌐 [Türkçe](HOWTO.tr.md) · [English](HOWTO.en.md) · [Deutsch](HOWTO.de.md) · [Français](HOWTO.fr.md) · [العربية](HOWTO.ar.md) · [Русский](HOWTO.ru.md) · [فارسی](HOWTO.fa.md) · [Ελληνικά](HOWTO.el.md) · [Italiano](HOWTO.it.md) · [Español](HOWTO.es.md) · [Azərbaycan](HOWTO.az.md) · [Português](HOWTO.pt.md) · [中文](HOWTO.zh.md) · [日本語](HOWTO.ja.md) · [हिन्दी](HOWTO.hi.md)
 
+🌍 **[対応サイト一覧 (1,700+)](../../supportedsites.md)**
+
 ## 1. クイックスタート
 
-- YouTube の動画またはプレイリスト URL を **メディアURL** に貼り付けます（または**貼り付け**をクリック）。
+- YouTube や [1,700+ 対応サイト](../../supportedsites.md) の URL を **メディアURL** に貼り付けます（または**貼り付け**をクリック）。
 - **情報取得** で解像度、吹替音声、字幕一覧を読み込みます。
 - 保存先フォルダを指定し **ダウンロード開始** をクリックします。
 

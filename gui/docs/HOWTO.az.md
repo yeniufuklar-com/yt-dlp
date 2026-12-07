@@ -1,10 +1,12 @@
-# Yeni Ufuklar - YouTube Yükləyici · İstifadə Təlimatı
+# Yeni Ufuklar - Media Yükləyici · İstifadə Təlimatı
 
 🌐 [Türkçe](HOWTO.tr.md) · [English](HOWTO.en.md) · [Deutsch](HOWTO.de.md) · [Français](HOWTO.fr.md) · [العربية](HOWTO.ar.md) · [Русский](HOWTO.ru.md) · [فارسی](HOWTO.fa.md) · [Ελληνικά](HOWTO.el.md) · [Italiano](HOWTO.it.md) · [Español](HOWTO.es.md) · [Azərbaycan](HOWTO.az.md) · [Português](HOWTO.pt.md) · [中文](HOWTO.zh.md) · [日本語](HOWTO.ja.md) · [हिन्दी](HOWTO.hi.md)
 
+🌍 **[Dəstəklənən Saytlar (1.700+)](../../supportedsites.md)**
+
 ## 1. Sürətli Başlanğıc
 
-- YouTube linkini **Media Keçidi (URL)** xanasına yapışdırın və ya **Yapışdır** düyməsini sıxın.
+- YouTube və ya [1.700+ dəstəklənən saytdan](../../supportedsites.md) linki **Media Keçidi (URL)** xanasına yapışdırın və ya **Yapışdır** düyməsini sıxın.
 - **Məlumat Gətir** ilə keyfiyyətlər, dublyajlar və altyazılar yüklənir.
 - Qovluğu seçib **Yükləməni Başlat** düyməsini sıxın.
 

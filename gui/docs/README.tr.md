@@ -1,10 +1,10 @@
-# <span style="color:#E30A17">Yeni Ufuklar</span> - YouTube İndirici
+# <span style="color:#E30A17">Yeni Ufuklar</span> - Medya İndirici
 
 🌐 [Türkçe](README.tr.md) · [English](README.en.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [فارسی](README.fa.md) · [Ελληνικά](README.el.md) · [Italiano](README.it.md) · [Español](README.es.md) · [Azərbaycan](README.az.md) · [Português](README.pt.md) · [中文](README.zh.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md)
 
 > Çoklu dil arayüzlü, çok kanallı dublaj, akıllı `.srt` altyazı, oynatma listesi seçici ve otomatik FFmpeg kurulumuna sahip modern masaüstü medya indirici.
 
-📖 **[Kullanım Kılavuzu (HOWTO)](HOWTO.tr.md)** · 📋 **[Değişiklik Günlüğü (CHANGELOG)](../../CHANGELOG.gui.md)**
+📖 **[Kullanım Kılavuzu (HOWTO)](HOWTO.tr.md)** · 🌍 **[Desteklenen Siteler (1.700+)](../../supportedsites.md)** · 📋 **[Değişiklik Günlüğü (CHANGELOG)](../../CHANGELOG.gui.md)**
 
 ## Öne Çıkan Özellikler
 

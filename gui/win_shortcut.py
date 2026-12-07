@@ -13,7 +13,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
-SHORTCUT_TITLE = "Yeni Ufuklar - YouTube İndirici"
+SHORTCUT_TITLE = "Yeni Ufuklar - Medya İndirici"
 SHORTCUT_FILENAME = f"{SHORTCUT_TITLE}.lnk"
 VBS_LAUNCHER_NAME = "yt-dlp-gui.vbs"
 

@@ -45,7 +45,7 @@ BIN_DIR="$HOME/.local/bin"
 APP_DIR="$DATA_HOME/applications"
 
 echo "================================================"
-echo "  Yeni Ufuklar - YouTube İndirici - Linux Kurulumu"
+echo "  Yeni Ufuklar - Medya İndirici - Linux Kurulumu"
 echo "================================================"
 
 if ! command -v python3 >/dev/null 2>&1; then
@@ -105,7 +105,7 @@ fi
 rm -rf "$INSTALL_DIR/yt_dlp" "$INSTALL_DIR/gui"
 cp -a "$SRC_DIR/yt_dlp" "$INSTALL_DIR/yt_dlp"
 cp -a "$SRC_DIR/gui" "$INSTALL_DIR/gui"
-for f in pyproject.toml LICENSE README.md README.yt-dlp.md CHANGELOG.gui.md; do
+for f in pyproject.toml LICENSE README.md README.yt-dlp.md CHANGELOG.gui.md supportedsites.md; do
   if [ -f "$SRC_DIR/$f" ]; then
     cp -f "$SRC_DIR/$f" "$INSTALL_DIR/$f"
   fi
@@ -163,8 +163,8 @@ chmod +x "$INSTALL_DIR/update.sh"
 
 DESKTOP_CONTENT="[Desktop Entry]
 Type=Application
-Name=Yeni Ufuklar - YouTube İndirici
-Comment=Yeni Ufuklar - YouTube İndirici (yt-dlp Grafik Arayüzü)
+Name=Yeni Ufuklar - Medya İndirici
+Comment=Yeni Ufuklar - Medya İndirici (yt-dlp Grafik Arayüzü)
 Exec=$BIN_DIR/yt-dlp-gui
 Icon=multimedia-video-player
 Terminal=false

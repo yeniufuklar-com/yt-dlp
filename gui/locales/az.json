@@ -1,5 +1,5 @@
 {
-  "app.subtitle": "YouTube Yükləyici",
+  "app.subtitle": "Media Yükləyici",
   "app.version": "Versiya {version}",
   "btn.update": "Yeniləmələri yoxla",
   "btn.update_available": "Yeniləmə var ({version})",
@@ -118,6 +118,7 @@
   "dialog.about_attribution": "yt-dlp nüvəsi (The Unlicense / İctimai mülkiyyət) əsasında hazırlanmışdır.\nFFmpeg (LGPL/GPL) və curl_cffi (MIT) istifadə edir.",
   "dialog.about_btn_repo": "Yeni Ufuklar GitHub",
   "dialog.about_btn_upstream": "yt-dlp Layihəsi",
+  "dialog.about_btn_sites": "Dəstəklənən Saytlar (1.700+)",
   "dialog.ffmpeg_title": "FFmpeg Məlumatı",
   "dialog.ffmpeg_ok": "FFmpeg hazırdır:\n{path}",
   "dialog.ffmpeg_missing": "FFmpeg tapılmadı.\n\ninstall_ffmpeg skriptini işə salın.",
@@ -148,7 +149,7 @@
   "tip.about": "Versiya və lisenziya məlumatlarını göstərir.",
   "tip.update": "Yeni versiyaları yoxlayır.",
   "tip.ffmpeg_badge": "FFmpeg vəziyyətini göstərir.",
-  "tip.url": "YouTube video və ya siyahı linkini daxil edin.",
+  "tip.url": "YouTube və dəstəklənən 1.700+ saytdan video, səs və ya pleylist linkini bura daxil edin.",
   "tip.paste": "Yapışdırır və məlumatları gətirir.",
   "tip.clear_url": "Link sahəsini təmizləyir.",
   "tip.fetch": "Mövcud keyfiyyət, səs və altyazıları göstərir.",

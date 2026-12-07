@@ -8,7 +8,7 @@ if [ "${1:-}" = "--auto" ]; then
 fi
 
 echo "========================================================================"
-echo "  Yeni Ufuklar - YouTube İndirici : FFmpeg Kurulum Betiği"
+echo "  Yeni Ufuklar - Medya İndirici : FFmpeg Kurulum Betiği"
 echo "========================================================================"
 echo
 

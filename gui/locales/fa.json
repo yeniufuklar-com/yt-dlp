@@ -1,5 +1,5 @@
 {
-  "app.subtitle": "دانلودر یوتیوب",
+  "app.subtitle": "دانلودر رسانه",
   "app.version": "نسخه {version}",
   "btn.update": "بررسی به‌روزرسانی",
   "btn.update_available": "نسخه جدید ({version})",
@@ -118,6 +118,7 @@
   "dialog.about_attribution": "ساخته‌شده بر پایه هسته yt-dlp (مجوز The Unlicense / مالکیت عمومی).\nادغام و تبدیل با FFmpeg (LGPL/GPL).\nشبیه‌سازی مرورگر با curl_cffi (MIT).",
   "dialog.about_btn_repo": "گیت‌هاب Yeni Ufuklar",
   "dialog.about_btn_upstream": "پروژه yt-dlp",
+  "dialog.about_btn_sites": "سایت‌های پشتیبانی‌شده (+۱۷۰۰)",
   "dialog.ffmpeg_title": "اطلاعات FFmpeg",
   "dialog.ffmpeg_ok": "FFmpeg فعال است:\n{path}",
   "dialog.ffmpeg_missing": "FFmpeg یافت نشد.\n\nاسکریپت install_ffmpeg را اجرا کنید یا FFmpeg را نصب کنید.",
@@ -148,7 +149,7 @@
   "tip.about": "نسخه برنامه و مجوزهای متن‌باز را نمایش می‌دهد.",
   "tip.update": "بررسی وجود نسخه جدید.",
   "tip.ffmpeg_badge": "وضعیت FFmpeg را نمایش می‌دهد.",
-  "tip.url": "لینک ویدیو یا لیست پخش یوتیوب را وارد کنید.",
+  "tip.url": "پیوند ویدیو، صدا یا لیست پخش را از یوتیوب یا بیش از ۱۷۰۰ وب‌سایت پشتیبانی‌شده اینجا وارد کنید.",
   "tip.paste": "لینک را چسبانده و اطلاعات را دریافت می‌کند.",
   "tip.clear_url": "کادر لینک و پیش‌نمایش را پاک می‌کند.",
   "tip.fetch": "کیفیت‌ها، فرمت‌ها، زبان‌های صدا و زیرنویس را فهرست می‌کند.",

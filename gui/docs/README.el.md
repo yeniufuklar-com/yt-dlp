@@ -1,10 +1,10 @@
-# <span style="color:#E30A17">Yeni Ufuklar</span> - Πρόγραμμα Λήψης YouTube
+# <span style="color:#E30A17">Yeni Ufuklar</span> - Πρόγραμμα Λήψης Πολυμέσων
 
 🌐 [Türkçe](README.tr.md) · [English](README.en.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [فارسی](README.fa.md) · [Ελληνικά](README.el.md) · [Italiano](README.it.md) · [Español](README.es.md) · [Azərbaycan](README.az.md) · [Português](README.pt.md) · [中文](README.zh.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md)
 
 > Σύγχρονη εφαρμογή λήψης πολυμέσων με ζωντανό περιβάλλον 15 γλωσσών, πολλαπλές γλώσσες μεταγλώττισης, έξυπνους υπότιτλους `.srt`, επιλογέα λίστας αναπαραγωγής και αυτόματη εγκατάσταση FFmpeg.
 
-📖 **[Οδηγός Χρήσης (HOWTO)](HOWTO.el.md)** · 📋 **[Σημειώσεις Έκδοσης (CHANGELOG)](../../CHANGELOG.gui.md)**
+📖 **[Οδηγός Χρήσης (HOWTO)](HOWTO.el.md)** · 🌍 **[Υποστηριζόμενοι Ιστότοποι (1.700+)](../../supportedsites.md)** · 📋 **[Σημειώσεις Έκδοσης (CHANGELOG)](../../CHANGELOG.gui.md)**
 
 ## Κύρια Χαρακτηριστικά
 

@@ -1,5 +1,5 @@
 {
-  "app.subtitle": "Πρόγραμμα λήψης YouTube",
+  "app.subtitle": "Πρόγραμμα Λήψης Πολυμέσων",
   "app.version": "Έκδοση {version}",
   "btn.update": "Έλεγχος ενημερώσεων",
   "btn.update_available": "Νέα έκδοση ({version})",
@@ -118,6 +118,7 @@
   "dialog.about_attribution": "Βασίζεται στον πυρήνα yt-dlp (The Unlicense / Public Domain).\nΕπεξεργασία με FFmpeg (LGPL/GPL).\nΠροσομοίωση περιηγητή μέσω curl_cffi (MIT).",
   "dialog.about_btn_repo": "Yeni Ufuklar GitHub",
   "dialog.about_btn_upstream": "Έργο yt-dlp",
+  "dialog.about_btn_sites": "Υποστηριζόμενοι Ιστότοποι (1.700+)",
   "dialog.ffmpeg_title": "Πληροφορίες FFmpeg",
   "dialog.ffmpeg_ok": "Το FFmpeg είναι ενεργό:\n{path}",
   "dialog.ffmpeg_missing": "Δεν βρέθηκε το FFmpeg.\n\nΕκτελέστε το install_ffmpeg ή εγκαταστήστε το FFmpeg.",
@@ -148,7 +149,7 @@
   "tip.about": "Εμφανίζει έκδοση, αναφορά yt-dlp και άδειες.",
   "tip.update": "Ελέγχει για νέες εκδόσεις.",
   "tip.ffmpeg_badge": "Εμφανίζει την κατάσταση του FFmpeg.",
-  "tip.url": "Εισαγάγετε σύνδεσμο YouTube.",
+  "tip.url": "Εισαγάγετε ένα URL βίντεο, ήχου ή λίστας από το YouTube ή 1.700+ υποστηριζόμενους ιστότοπους.",
   "tip.paste": "Επικόλληση και αυτόματη ανάλυση.",
   "tip.clear_url": "Καθαρίζει το πεδίο συνδέσμου.",
   "tip.fetch": "Προβάλλει αναλύσεις, ήχους και υπότιτλους.",

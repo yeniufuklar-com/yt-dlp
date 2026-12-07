@@ -8,7 +8,7 @@ set "AUTO_MODE=0"
 if /I "%~1"=="--auto" set "AUTO_MODE=1"
 
 echo ========================================================================
-echo   Yeni Ufuklar - YouTube Indirici : FFmpeg Kurulum Betigi
+echo   Yeni Ufuklar - Medya Indirici : FFmpeg Kurulum Betigi
 echo ========================================================================
 echo.
 

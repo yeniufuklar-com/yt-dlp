@@ -1,10 +1,12 @@
-# Yeni Ufuklar - Descargador de YouTube · Guía de Uso
+# Yeni Ufuklar - Descargador de Medios · Guía de Uso
 
 🌐 [Türkçe](HOWTO.tr.md) · [English](HOWTO.en.md) · [Deutsch](HOWTO.de.md) · [Français](HOWTO.fr.md) · [العربية](HOWTO.ar.md) · [Русский](HOWTO.ru.md) · [فارسی](HOWTO.fa.md) · [Ελληνικά](HOWTO.el.md) · [Italiano](HOWTO.it.md) · [Español](HOWTO.es.md) · [Azərbaycan](HOWTO.az.md) · [Português](HOWTO.pt.md) · [中文](HOWTO.zh.md) · [日本語](HOWTO.ja.md) · [हिन्दी](HOWTO.hi.md)
 
+🌍 **[Sitios Compatibles (1.700+)](../../supportedsites.md)**
+
 ## 1. Inicio rápido
 
-- Pega un enlace de vídeo o lista de YouTube en **Enlace de medios (URL)** o pulsa **Pegar**.
+- Pega un enlace de YouTube o de más de [1.700 sitios compatibles](../../supportedsites.md) en **Enlace de medios (URL)** o pulsa **Pegar**.
 - Pulsa **Obtener info** para cargar calidades, doblajes y subtítulos.
 - Elige la carpeta de destino y pulsa **Iniciar descarga**.
 

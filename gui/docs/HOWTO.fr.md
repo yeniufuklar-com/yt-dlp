@@ -1,10 +1,12 @@
-# Yeni Ufuklar - Téléchargeur YouTube · Guide d'utilisation
+# Yeni Ufuklar - Téléchargeur Média · Guide d'utilisation
 
 🌐 [Türkçe](HOWTO.tr.md) · [English](HOWTO.en.md) · [Deutsch](HOWTO.de.md) · [Français](HOWTO.fr.md) · [العربية](HOWTO.ar.md) · [Русский](HOWTO.ru.md) · [فارسی](HOWTO.fa.md) · [Ελληνικά](HOWTO.el.md) · [Italiano](HOWTO.it.md) · [Español](HOWTO.es.md) · [Azərbaycan](HOWTO.az.md) · [Português](HOWTO.pt.md) · [中文](HOWTO.zh.md) · [日本語](HOWTO.ja.md) · [हिन्दी](HOWTO.hi.md)
 
+🌍 **[Sites pris en charge (1 700+)](../../supportedsites.md)**
+
 ## 1. Démarrage rapide
 
-- Collez une URL YouTube dans **Lien média (URL)** ou cliquez sur **Coller**.
+- Collez une URL depuis YouTube ou [1 700+ sites pris en charge](../../supportedsites.md) dans **Lien média (URL)** ou cliquez sur **Coller**.
 - Cliquez sur **Infos** pour charger les résolutions, langues audio et sous-titres.
 - Choisissez le dossier cible et cliquez sur **Démarrer le téléchargement**.
 

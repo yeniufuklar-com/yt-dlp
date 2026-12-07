@@ -3,7 +3,7 @@ setlocal enabledelayedexpansion
 chcp 65001 >nul
 
 echo ================================================
-echo   Yeni Ufuklar - YouTube Indirici - Windows Kurulumu
+echo   Yeni Ufuklar - Medya Indirici - Windows Kurulumu
 echo ================================================
 echo.
 
@@ -89,6 +89,7 @@ if /I not "%SRC_DIR%"=="!INSTALL_DIR!" (
     if exist "%SRC_DIR%\README.md" copy /Y "%SRC_DIR%\README.md" "!INSTALL_DIR!\README.md" >nul
     if exist "%SRC_DIR%\README.yt-dlp.md" copy /Y "%SRC_DIR%\README.yt-dlp.md" "!INSTALL_DIR!\README.yt-dlp.md" >nul
     if exist "%SRC_DIR%\CHANGELOG.gui.md" copy /Y "%SRC_DIR%\CHANGELOG.gui.md" "!INSTALL_DIR!\CHANGELOG.gui.md" >nul
+    if exist "%SRC_DIR%\supportedsites.md" copy /Y "%SRC_DIR%\supportedsites.md" "!INSTALL_DIR!\supportedsites.md" >nul
     if exist "%SRC_DIR%\install_ffmpeg.bat" (
         copy /Y "%SRC_DIR%\install_ffmpeg.bat" "!INSTALL_DIR!\install_ffmpeg.bat" >nul
     ) else if exist "%SRC_DIR%\gui\installer\install_ffmpeg.bat" (
@@ -140,7 +141,7 @@ if exist "!VENV_PY!" (
 echo.
 echo Kurulum tamamlandi!
 echo Kurulum klasoru : !INSTALL_DIR!
-echo Yedek kisayol   : !INSTALL_DIR!\Yeni Ufuklar - YouTube Indirici.lnk
+echo Yedek kisayol   : !INSTALL_DIR!\Yeni Ufuklar - Medya Indirici.lnk
 echo Alternatif      : !INSTALL_DIR!\yt-dlp-gui.bat
 echo Guncellemek icin arayuzdeki "Guncelleme Kontrolu" dugmesine basabilir veya update.bat calistirabilirsiniz.
 

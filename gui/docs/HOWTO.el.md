@@ -1,10 +1,12 @@
-# Yeni Ufuklar - Πρόγραμμα Λήψης YouTube · Οδηγός Χρήσης
+# Yeni Ufuklar - Πρόγραμμα Λήψης Πολυμέσων · Οδηγός Χρήσης
 
 🌐 [Türkçe](HOWTO.tr.md) · [English](HOWTO.en.md) · [Deutsch](HOWTO.de.md) · [Français](HOWTO.fr.md) · [العربية](HOWTO.ar.md) · [Русский](HOWTO.ru.md) · [فارسی](HOWTO.fa.md) · [Ελληνικά](HOWTO.el.md) · [Italiano](HOWTO.it.md) · [Español](HOWTO.es.md) · [Azərbaycan](HOWTO.az.md) · [Português](HOWTO.pt.md) · [中文](HOWTO.zh.md) · [日本語](HOWTO.ja.md) · [हिन्दी](HOWTO.hi.md)
 
+🌍 **[Υποστηριζόμενοι Ιστότοποι (1.700+)](../../supportedsites.md)**
+
 ## 1. Γρήγορη Εκκίνηση
 
-- Επικολλήστε έναν σύνδεσμο YouTube στο **Σύνδεσμος Πολυμέσου (URL)** ή πατήστε **Επικόλληση**.
+- Επικολλήστε έναν σύνδεσμο από το YouTube ή [1.700+ υποστηριζόμενους ιστότοπους](../../supportedsites.md) στο **Σύνδεσμος Πολυμέσου (URL)** ή πατήστε **Επικόλληση**.
 - Πατήστε **Λήψη Πληροφοριών** για αναλύσεις, μεταγλωττίσεις και υπότιτλους.
 - Επιλέξτε φάκελο προορισμού και πατήστε **Έναρξη Λήψης**.
 

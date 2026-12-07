@@ -1,10 +1,12 @@
-# Yeni Ufuklar - YouTube 下载器 · 使用指南
+# Yeni Ufuklar - 媒体下载器 · 使用指南
 
 🌐 [Türkçe](HOWTO.tr.md) · [English](HOWTO.en.md) · [Deutsch](HOWTO.de.md) · [Français](HOWTO.fr.md) · [العربية](HOWTO.ar.md) · [Русский](HOWTO.ru.md) · [فارسی](HOWTO.fa.md) · [Ελληνικά](HOWTO.el.md) · [Italiano](HOWTO.it.md) · [Español](HOWTO.es.md) · [Azərbaycan](HOWTO.az.md) · [Português](HOWTO.pt.md) · [中文](HOWTO.zh.md) · [日本語](HOWTO.ja.md) · [हिन्दी](HOWTO.hi.md)
 
+🌍 **[支持网站列表 (1,700+)](../../supportedsites.md)**
+
 ## 1. 快速开始
 
-- 将 YouTube 视频或播放列表链接粘贴到**媒体链接 (URL)**框（或点击**粘贴**）。
+- 将来自 YouTube 或 [1,700+ 受支持网站](../../supportedsites.md) 的链接粘贴到**媒体链接 (URL)**框（或点击**粘贴**）。
 - 点击**获取信息**加载画质、配音和字幕列表。
 - 选择保存文件夹并点击**开始下载**。
 

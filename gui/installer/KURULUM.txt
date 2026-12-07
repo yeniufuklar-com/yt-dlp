@@ -1,5 +1,5 @@
-Yeni Ufuklar - YouTube İndirici : Taşınabilir Kurulum Rehberi
-================================================================
+Yeni Ufuklar - Medya İndirici : Taşınabilir Kurulum Rehberi
+===============================================================
 
 Bu paket hem Windows hem de Linux için yerel kurulum betikleri içerir.
 Kurulum sırasında istediğiniz klasör yolunu girebilir (ör. D:\Programlar\yt-dlp)
@@ -16,7 +16,8 @@ Her iki kurulum da Masaüstüne kısayol ekler ve FFmpeg yoksa otomatik kurulum 
 5. FFmpeg kurulu değilse otomatik kurulum (winget / taşınabilir indirici) sunulur.
    İstediğiniz zaman "install_ffmpeg.bat" dosyasını da ayrıca çalıştırabilirsiniz.
 6. Masaüstüne (D: gibi başka sürücüye taşınmış olsa dahi) ve Başlat Menüsüne
-   "Yeni Ufuklar - YouTube İndirici" kısayolu oluşturulur.
+   "Yeni Ufuklar - Medya İndirici" kısayolu oluşturulur.
+   (Desteklenen 1.700+ site listesi supportedsites.md dosyasındadır.)
 
 2. LINUX KURULUMU
 -----------------

@@ -115,7 +115,14 @@ def create_zip_package(
         )
 
         # Kök metadata ve belge dosyaları
-        for top_file in ("pyproject.toml", "LICENSE", "README.md", "README.yt-dlp.md", "CHANGELOG.gui.md"):
+        for top_file in (
+            "pyproject.toml",
+            "LICENSE",
+            "README.md",
+            "README.yt-dlp.md",
+            "CHANGELOG.gui.md",
+            "supportedsites.md",
+        ):
             fpath = root / top_file
             if fpath.is_file():
                 _add_file_to_zip(zf, fpath, f"{prefix}/{top_file}")

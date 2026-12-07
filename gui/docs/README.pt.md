@@ -1,10 +1,10 @@
-# <span style="color:#E30A17">Yeni Ufuklar</span> - Baixador do YouTube
+# <span style="color:#E30A17">Yeni Ufuklar</span> - Baixador de Mídia
 
 🌐 [Türkçe](README.tr.md) · [English](README.en.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [فارسی](README.fa.md) · [Ελληνικά](README.el.md) · [Italiano](README.it.md) · [Español](README.es.md) · [Azərbaycan](README.az.md) · [Português](README.pt.md) · [中文](README.zh.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md)
 
 > Baixador de mídia multiplataforma com interface ao vivo em 15 idiomas, múltiplas faixas de dublagem, legendas `.srt` inteligentes, seletor de playlists e instalador automático do FFmpeg.
 
-📖 **[Guia do Usuário (HOWTO)](HOWTO.pt.md)** · 📋 **[Notas de Versão (CHANGELOG)](../../CHANGELOG.gui.md)**
+📖 **[Guia do Usuário (HOWTO)](HOWTO.pt.md)** · 🌍 **[Sites Suportados (1.700+)](../../supportedsites.md)** · 📋 **[Notas de Versão (CHANGELOG)](../../CHANGELOG.gui.md)**
 
 ## Principais Recursos
 

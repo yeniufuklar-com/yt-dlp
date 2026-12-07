@@ -1,10 +1,10 @@
-# <span style="color:#E30A17">Yeni Ufuklar</span> - YouTube Yükləyici
+# <span style="color:#E30A17">Yeni Ufuklar</span> - Media Yükləyici
 
 🌐 [Türkçe](README.tr.md) · [English](README.en.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [فارسی](README.fa.md) · [Ελληνικά](README.el.md) · [Italiano](README.it.md) · [Español](README.es.md) · [Azərbaycan](README.az.md) · [Português](README.pt.md) · [中文](README.zh.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md)
 
 > 15 dilli canlı interfeys, çoxkanallı dublyaj, ağıllı `.srt` altyazılar, pleylist seçicisi və avtomatik FFmpeg quraşdırılması ilə müasir masaüstü media yükləyici.
 
-📖 **[İstifadə Təlimatı (HOWTO)](HOWTO.az.md)** · 📋 **[Dəyişikliklər Jurnalı (CHANGELOG)](../../CHANGELOG.gui.md)**
+📖 **[İstifadə Təlimatı (HOWTO)](HOWTO.az.md)** · 🌍 **[Dəstəklənən Saytlar (1.700+)](../../supportedsites.md)** · 📋 **[Dəyişikliklər Jurnalı (CHANGELOG)](../../CHANGELOG.gui.md)**
 
 ## Əsas Xüsusiyyətlər
 

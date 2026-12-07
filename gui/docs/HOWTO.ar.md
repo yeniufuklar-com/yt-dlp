@@ -1,10 +1,12 @@
-# Yeni Ufuklar - منزّل يوتيوب · دليل الاستخدام
+# Yeni Ufuklar - منزّل الوسائط · دليل الاستخدام
 
 🌐 [Türkçe](HOWTO.tr.md) · [English](HOWTO.en.md) · [Deutsch](HOWTO.de.md) · [Français](HOWTO.fr.md) · [العربية](HOWTO.ar.md) · [Русский](HOWTO.ru.md) · [فارسی](HOWTO.fa.md) · [Ελληνικά](HOWTO.el.md) · [Italiano](HOWTO.it.md) · [Español](HOWTO.es.md) · [Azərbaycan](HOWTO.az.md) · [Português](HOWTO.pt.md) · [中文](HOWTO.zh.md) · [日本語](HOWTO.ja.md) · [हिन्दी](HOWTO.hi.md)
 
+🌍 **[المواقع المدعومة (+1700)](../../supportedsites.md)**
+
 ## 1. البدء السريع
 
-- الصق رابط فيديو أو قائمة تشغيل يوتيوب في خانة **رابط الوسائط (URL)** أو اضغط **لصق**.
+- الصق رابطاً من يوتيوب أو من [أكثر من 1700 موقع مدعوم](../../supportedsites.md) في خانة **رابط الوسائط (URL)** أو اضغط **لصق**.
 - اضغط **جلب المعلومات** لعرض الجودات المتاحة ولغات الدبلجة والترجمات.
 - اختر **المجلد** ثم اضغط **بدء التنزيل**.
 

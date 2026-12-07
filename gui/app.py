@@ -1,4 +1,4 @@
-"""Yeni Ufuklar - YouTube İndirici için 15 dilli, çapraz platform tkinter/ttk grafik arayüzü."""
+"""Yeni Ufuklar - Medya İndirici için 15 dilli, çapraz platform tkinter/ttk grafik arayüzü."""
 
 from __future__ import annotations
 
@@ -439,7 +439,7 @@ class PillTabBar(tk.Canvas):
 
 
 class YtDlpGuiApp:
-    """Ana Yeni Ufuklar - YouTube İndirici masaüstü arayüzü denetleyicisi."""
+    """Ana Yeni Ufuklar - Medya İndirici masaüstü arayüzü denetleyicisi."""
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
@@ -1662,7 +1662,7 @@ class YtDlpGuiApp:
         win.grab_set()
         win.title(t("dialog.about_title"))
         win.configure(bg=BG_WINDOW)
-        win.geometry("560x380")
+        win.geometry("620x410")
         win.resizable(False, False)
         win.columnconfigure(0, weight=1)
         win.rowconfigure(0, weight=1)
@@ -1717,22 +1717,31 @@ class YtDlpGuiApp:
         )
         attr_box.grid(row=3, column=0, sticky="ew", pady=(0, 14))
 
-        btn_row = ttk.Frame(card, style="Card.TFrame")
-        btn_row.grid(row=4, column=0, sticky="ew")
+        links_row = ttk.Frame(card, style="Card.TFrame")
+        links_row.grid(row=4, column=0, sticky="ew", pady=(0, 10))
         ttk.Button(
-            btn_row,
+            links_row,
             text=t("dialog.about_btn_repo"),
             style="Secondary.TButton",
             command=lambda: webbrowser.open(f"https://github.com/{FORK_REPO}"),
         ).pack(side="left", padx=(0, 8))
         ttk.Button(
-            btn_row,
+            links_row,
             text=t("dialog.about_btn_upstream"),
             style="Secondary.TButton",
             command=lambda: webbrowser.open("https://github.com/yt-dlp/yt-dlp"),
-        ).pack(side="left")
+        ).pack(side="left", padx=(0, 8))
         ttk.Button(
-            btn_row,
+            links_row,
+            text=t("dialog.about_btn_sites"),
+            style="Secondary.TButton",
+            command=lambda: webbrowser.open(f"https://github.com/{FORK_REPO}/blob/master/supportedsites.md"),
+        ).pack(side="left")
+
+        close_row = ttk.Frame(card, style="Card.TFrame")
+        close_row.grid(row=5, column=0, sticky="ew")
+        ttk.Button(
+            close_row,
             text=t("dialog.close"),
             style="Primary.TButton",
             command=win.destroy,

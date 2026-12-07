@@ -1,10 +1,12 @@
-# Yeni Ufuklar - यूट्यूब डाउनलोडर · उपयोग मार्गदर्शिका
+# Yeni Ufuklar - मीडिया डाउनलोडर · उपयोग मार्गदर्शिका
 
 🌐 [Türkçe](HOWTO.tr.md) · [English](HOWTO.en.md) · [Deutsch](HOWTO.de.md) · [Français](HOWTO.fr.md) · [العربية](HOWTO.ar.md) · [Русский](HOWTO.ru.md) · [فارسی](HOWTO.fa.md) · [Ελληνικά](HOWTO.el.md) · [Italiano](HOWTO.it.md) · [Español](HOWTO.es.md) · [Azərbaycan](HOWTO.az.md) · [Português](HOWTO.pt.md) · [中文](HOWTO.zh.md) · [日本語](HOWTO.ja.md) · [हिन्दी](HOWTO.hi.md)
 
+🌍 **[समर्थित साइटें (1,700+)](../../supportedsites.md)**
+
 ## 1. त्वरित शुरुआत
 
-- YouTube वीडियो या प्लेलिस्ट लिंक **मीडिया URL** बॉक्स में चिपकाएँ (या **पेस्ट** दबाएँ)।
+- YouTube या [1,700+ समर्थित वेबसाइटों](../../supportedsites.md) से लिंक **मीडिया URL** बॉक्स में चिपकाएँ (या **पेस्ट** दबाएँ)।
 - **जानकारी लाएँ** दबाकर गुणवत्ता, डबिंग भाषाएँ और सबटाइटल लोड करें।
 - गंतव्य फ़ोल्डर चुनें और **डाउनलोड शुरू करें** दबाएँ।
 

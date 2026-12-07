@@ -1,10 +1,10 @@
-# <span style="color:#E30A17">Yeni Ufuklar</span> - YouTube 下载器
+# <span style="color:#E30A17">Yeni Ufuklar</span> - 媒体下载器
 
 🌐 [Türkçe](README.tr.md) · [English](README.en.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [فارسی](README.fa.md) · [Ελληνικά](README.el.md) · [Italiano](README.it.md) · [Español](README.es.md) · [Azərbaycan](README.az.md) · [Português](README.pt.md) · [中文](README.zh.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md)
 
 > 现代跨平台桌面媒体下载器，支持15种语言实时切换、多音轨配音合并、智能 `.srt` 字幕、播放列表勾选及 FFmpeg 自动安装。
 
-📖 **[使用指南 (HOWTO)](HOWTO.zh.md)** · 📋 **[更新日志 (CHANGELOG)](../../CHANGELOG.gui.md)**
+📖 **[使用指南 (HOWTO)](HOWTO.zh.md)** · 🌍 **[支持网站列表 (1,700+)](../../supportedsites.md)** · 📋 **[更新日志 (CHANGELOG)](../../CHANGELOG.gui.md)**
 
 ## 核心功能
 

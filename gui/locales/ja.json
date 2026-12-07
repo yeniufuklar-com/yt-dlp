@@ -1,5 +1,5 @@
 {
-  "app.subtitle": "YouTube ダウンローダー",
+  "app.subtitle": "メディアダウンローダー",
   "app.version": "バージョン {version}",
   "btn.update": "アップデート確認",
   "btn.update_available": "更新あり ({version})",
@@ -118,6 +118,7 @@
   "dialog.about_attribution": "yt-dlp (The Unlicense / パブリックドメイン) をベースに開発。\n結合・変換に FFmpeg (LGPL/GPL)、ブラウザ擬装に curl_cffi (MIT) を使用。",
   "dialog.about_btn_repo": "Yeni Ufuklar GitHub",
   "dialog.about_btn_upstream": "yt-dlp プロジェクト",
+  "dialog.about_btn_sites": "対応サイト一覧 (1,700+)",
   "dialog.ffmpeg_title": "FFmpeg 情報",
   "dialog.ffmpeg_ok": "FFmpeg は利用可能です:\n{path}",
   "dialog.ffmpeg_missing": "FFmpeg が見つかりません。\n\ninstall_ffmpeg スクリプトを実行してください。",
@@ -148,7 +149,7 @@
   "tip.about": "バージョン、yt-dlp クレジット、ライセンスを表示します。",
   "tip.update": "更新の有無を確認します。",
   "tip.ffmpeg_badge": "FFmpeg の状態を表示します。",
-  "tip.url": "YouTube の動画または再生リストの URL。",
+  "tip.url": "YouTube および 1,700+ 対応サイトの動画・音声・プレイリスト URL をここに入力してください。",
   "tip.paste": "貼り付けて自動で情報を取得します。",
   "tip.clear_url": "URLとプレビューをクリアします。",
   "tip.fetch": "解像度・音声・字幕の一覧を取得します。",

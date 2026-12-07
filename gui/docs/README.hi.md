@@ -1,10 +1,10 @@
-# <span style="color:#E30A17">Yeni Ufuklar</span> - यूट्यूब डाउनलोडर
+# <span style="color:#E30A17">Yeni Ufuklar</span> - मीडिया डाउनलोडर
 
 🌐 [Türkçe](README.tr.md) · [English](README.en.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [فارسی](README.fa.md) · [Ελληνικά](README.el.md) · [Italiano](README.it.md) · [Español](README.es.md) · [Azərbaycan](README.az.md) · [Português](README.pt.md) · [中文](README.zh.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md)
 
 > 15 भाषाओं के लाइव इंटरफ़ेस, मल्टी-ट्रैक डबिंग ऑडियो, स्मार्ट `.srt` सबटाइटल, प्लेलिस्ट चयनकर्ता और स्वचालित FFmpeg इंस्टॉलर वाला आधुनिक डेस्कटॉप मीडिया डाउनलोडर।
 
-📖 **[उपयोग मार्गदर्शिका (HOWTO)](HOWTO.hi.md)** · 📋 **[बदलाव लॉग (CHANGELOG)](../../CHANGELOG.gui.md)**
+📖 **[उपयोग मार्गदर्शिका (HOWTO)](HOWTO.hi.md)** · 🌍 **[समर्थित साइटें (1,700+)](../../supportedsites.md)** · 📋 **[बदलाव लॉग (CHANGELOG)](../../CHANGELOG.gui.md)**
 
 ## मुख्य विशेषताएँ
 

@@ -1516,8 +1516,8 @@ class UpdaterTests(unittest.TestCase):
         decoded = base64.b64decode(encoded).decode("utf-16-le")
         self.assertEqual(decoded, ps_script)
         self.assertIn("UTF8", decoded)
-        self.assertIn(r"D:\Apps\yt-dlp\Yeni Ufuklar - YouTube İndirici.lnk", decoded)
-        self.assertIn(r"D:\Users\Master\Desktop\Yeni Ufuklar - YouTube İndirici.lnk", decoded)
+        self.assertIn(r"D:\Apps\yt-dlp\Yeni Ufuklar - Medya İndirici.lnk", decoded)
+        self.assertIn(r"D:\Users\Master\Desktop\Yeni Ufuklar - Medya İndirici.lnk", decoded)
         self.assertIn(r"D:\Apps\yt-dlp\.venv\Scripts\pythonw.exe", decoded)
         self.assertIn("-m gui", decoded)
 
@@ -1526,8 +1526,8 @@ class UpdaterTests(unittest.TestCase):
             Path(r"D:\Apps\yt-dlp"),
         )
         self.assertNotIn("\r\r\n", vbs_code)
-        self.assertIn(r"D:\Apps\yt-dlp\Yeni Ufuklar - YouTube İndirici.lnk", vbs_code)
-        self.assertIn(r"D:\Users\Master\Desktop\Yeni Ufuklar - YouTube İndirici.lnk", vbs_code)
+        self.assertIn(r"D:\Apps\yt-dlp\Yeni Ufuklar - Medya İndirici.lnk", vbs_code)
+        self.assertIn(r"D:\Users\Master\Desktop\Yeni Ufuklar - Medya İndirici.lnk", vbs_code)
         self.assertIn("wscript.exe", vbs_code)
         self.assertIn("//B", vbs_code)
         self.assertNotIn("&H0130", vbs_code)
@@ -1548,7 +1548,7 @@ class UpdaterTests(unittest.TestCase):
         self.assertIn("read -r -p", linux_script)
         self.assertIn("xdg-user-dir DESKTOP", linux_script)
         self.assertIn("Masaüstü", linux_script)
-        self.assertIn("Name=Yeni Ufuklar - YouTube İndirici", linux_script)
+        self.assertIn("Name=Yeni Ufuklar - Medya İndirici", linux_script)
         self.assertIn("yt-dlp-gui.desktop", linux_script)
 
     def test_subtitle_srt_parse_format_and_google_translate_with_split_fallback(self) -> None:
@@ -1695,12 +1695,13 @@ class UpdaterTests(unittest.TestCase):
     def test_i18n_all_15_locales_complete_and_valid(self) -> None:
         self.assertEqual(BRAND_NAME, "Yeni Ufuklar")
         self.assertEqual(BRAND_RED, "#E30A17")
-        self.assertEqual(APP_NAME, "Yeni Ufuklar - YouTube İndirici")
+        self.assertEqual(APP_NAME, "Yeni Ufuklar - Medya İndirici")
         self.assertEqual(len(SUPPORTED_LANGUAGES), 15)
 
         tr_data = load_locale("tr")
         expected_keys = set(tr_data.keys())
-        self.assertGreaterEqual(len(expected_keys), 180)
+        self.assertGreaterEqual(len(expected_keys), 188)
+        self.assertIn("dialog.about_btn_sites", expected_keys)
         tr_placeholders = {
             k: set(re.findall(r"\{([a-zA-Z0-9_]+)\}", v))
             for k, v in tr_data.items()
@@ -1711,6 +1712,7 @@ class UpdaterTests(unittest.TestCase):
             for code, _name in SUPPORTED_LANGUAGES:
                 loc = load_locale(code)
                 self.assertEqual(set(loc.keys()), expected_keys, f"Key mismatch in locale {code}")
+                self.assertIn("dialog.about_btn_sites", loc)
                 for k, v in loc.items():
                     self.assertTrue(isinstance(v, str) and v.strip(), f"Empty value for {code}.{k}")
                     ph = set(re.findall(r"\{([a-zA-Z0-9_]+)\}", v))
@@ -1726,10 +1728,17 @@ class UpdaterTests(unittest.TestCase):
         self.assertTrue((REPO_ROOT / "README.yt-dlp.md").is_file())
         self.assertGreater((REPO_ROOT / "README.yt-dlp.md").stat().st_size, 10000)
         self.assertTrue((REPO_ROOT / "CHANGELOG.gui.md").is_file())
-        self.assertIn("2.0.0", (REPO_ROOT / "CHANGELOG.gui.md").read_text(encoding="utf-8"))
+        chg_txt = (REPO_ROOT / "CHANGELOG.gui.md").read_text(encoding="utf-8")
+        self.assertIn("2.0.0", chg_txt)
+        self.assertIn("2.0.1", chg_txt)
+        sites_file = REPO_ROOT / "supportedsites.md"
+        self.assertTrue(sites_file.is_file())
+        self.assertIn("**SPWN**", sites_file.read_text(encoding="utf-8"))
         root_readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("Yeni Ufuklar", root_readme)
+        self.assertIn("Medya İndirici", root_readme)
         self.assertIn("README.yt-dlp.md", root_readme)
+        self.assertIn("supportedsites.md", root_readme)
 
         for code, _name in SUPPORTED_LANGUAGES:
             readme_doc = REPO_ROOT / "gui" / "docs" / f"README.{code}.md"
@@ -1738,6 +1747,8 @@ class UpdaterTests(unittest.TestCase):
             self.assertTrue(howto_doc.is_file(), f"Missing {howto_doc}")
             self.assertGreater(readme_doc.stat().st_size, 200)
             self.assertGreater(howto_doc.stat().st_size, 200)
+            self.assertIn("supportedsites.md", readme_doc.read_text(encoding="utf-8"))
+            self.assertIn("supportedsites.md", howto_doc.read_text(encoding="utf-8"))
             resolved_howto = get_doc_path("HOWTO", code)
             resolved_readme = get_doc_path("README", code)
             self.assertEqual(resolved_howto, howto_doc)
@@ -1762,6 +1773,7 @@ class UpdaterTests(unittest.TestCase):
                 self.assertIn("yt-dlp-gui/install_ffmpeg.sh", names)
                 self.assertIn("yt-dlp-gui/CHANGELOG.gui.md", names)
                 self.assertIn("yt-dlp-gui/README.yt-dlp.md", names)
+                self.assertIn("yt-dlp-gui/supportedsites.md", names)
                 self.assertIn("yt-dlp-gui/gui/locales/tr.json", names)
                 self.assertIn("yt-dlp-gui/gui/docs/HOWTO.en.md", names)
 

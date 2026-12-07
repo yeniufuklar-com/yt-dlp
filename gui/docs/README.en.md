@@ -1,10 +1,10 @@
-# <span style="color:#E30A17">Yeni Ufuklar</span> - YouTube Downloader
+# <span style="color:#E30A17">Yeni Ufuklar</span> - Media Downloader
 
 🌐 [Türkçe](README.tr.md) · [English](README.en.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [فارسی](README.fa.md) · [Ελληνικά](README.el.md) · [Italiano](README.it.md) · [Español](README.es.md) · [Azərbaycan](README.az.md) · [Português](README.pt.md) · [中文](README.zh.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md)
 
 > Modern cross-platform desktop media downloader featuring a 15-language live UI, multi-track dubbed audio, smart `.srt` subtitles, playlist picker, and automatic FFmpeg setup.
 
-📖 **[User Guide (HOWTO)](HOWTO.en.md)** · 📋 **[Release Notes (CHANGELOG)](../../CHANGELOG.gui.md)**
+📖 **[User Guide (HOWTO)](HOWTO.en.md)** · 🌍 **[Supported Sites (1,700+)](../../supportedsites.md)** · 📋 **[Release Notes (CHANGELOG)](../../CHANGELOG.gui.md)**
 
 ## Key Features
 

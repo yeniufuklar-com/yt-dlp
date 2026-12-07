@@ -1,5 +1,5 @@
 {
-  "app.subtitle": "YouTube 下载器",
+  "app.subtitle": "媒体下载器",
   "app.version": "版本 {version}",
   "btn.update": "检查更新",
   "btn.update_available": "有新版本 ({version})",
@@ -118,6 +118,7 @@
   "dialog.about_attribution": "基于 yt-dlp 核心构建 (The Unlicense / 公共领域)。\n媒体合并与字幕处理由 FFmpeg (LGPL/GPL) 提供。\n浏览器指纹支持由 curl_cffi (MIT) 提供。",
   "dialog.about_btn_repo": "Yeni Ufuklar GitHub",
   "dialog.about_btn_upstream": "yt-dlp 原项目",
+  "dialog.about_btn_sites": "支持网站列表 (1,700+)",
   "dialog.ffmpeg_title": "FFmpeg 信息",
   "dialog.ffmpeg_ok": "FFmpeg 已就绪:\n{path}",
   "dialog.ffmpeg_missing": "未检测到 FFmpeg。\n\n请运行安装目录中的 install_ffmpeg 脚本。",
@@ -148,7 +149,7 @@
   "tip.about": "查看版本、yt-dlp 致谢与开源许可。",
   "tip.update": "检查 GitHub 上的最新版本。",
   "tip.ffmpeg_badge": "查看 FFmpeg 状态。",
-  "tip.url": "输入 YouTube 视频或播放列表链接。",
+  "tip.url": "在此输入来自 YouTube 或 1,700+ 受支持网站的视频、音频或播放列表链接。",
   "tip.paste": "粘贴链接并自动获取媒体信息。",
   "tip.clear_url": "清空链接框和预览信息。",
   "tip.fetch": "预先获取分辨率、格式、配音及字幕列表。",

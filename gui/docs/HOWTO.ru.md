@@ -1,10 +1,12 @@
-# Yeni Ufuklar - Загрузчик YouTube · Руководство
+# Yeni Ufuklar - Загрузчик медиа · Руководство
 
 🌐 [Türkçe](HOWTO.tr.md) · [English](HOWTO.en.md) · [Deutsch](HOWTO.de.md) · [Français](HOWTO.fr.md) · [العربية](HOWTO.ar.md) · [Русский](HOWTO.ru.md) · [فارسی](HOWTO.fa.md) · [Ελληνικά](HOWTO.el.md) · [Italiano](HOWTO.it.md) · [Español](HOWTO.es.md) · [Azərbaycan](HOWTO.az.md) · [Português](HOWTO.pt.md) · [中文](HOWTO.zh.md) · [日本語](HOWTO.ja.md) · [हिन्दी](HOWTO.hi.md)
 
+🌍 **[Поддерживаемые сайты (1700+)](../../supportedsites.md)**
+
 ## 1. Быстрый старт
 
-- Вставьте ссылку на видео или плейлист YouTube в поле **Ссылка на медиа (URL)** (или нажмите **Вставить**).
+- Вставьте ссылку с YouTube или любого из [1700+ поддерживаемых сайтов](../../supportedsites.md) в поле **Ссылка на медиа (URL)** (или нажмите **Вставить**).
 - Нажмите **Получить данные**, чтобы увидеть разрешения, дорожки дубляжа и субтитры.
 - Выберите папку и нажмите **Начать загрузку**.
 

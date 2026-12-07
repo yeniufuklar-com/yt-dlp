@@ -1,10 +1,10 @@
-# <span style="color:#E30A17">Yeni Ufuklar</span> - Téléchargeur YouTube
+# <span style="color:#E30A17">Yeni Ufuklar</span> - Téléchargeur Média
 
 🌐 [Türkçe](README.tr.md) · [English](README.en.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [فارسی](README.fa.md) · [Ελληνικά](README.el.md) · [Italiano](README.it.md) · [Español](README.es.md) · [Azərbaycan](README.az.md) · [Português](README.pt.md) · [中文](README.zh.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md)
 
 > Téléchargeur multimédia multiplateforme avec interface en direct en 15 langues, pistes audio doublées multiples, sous-titres `.srt` intelligents, sélecteur de playlist et installation automatique de FFmpeg.
 
-📖 **[Guide d'utilisation (HOWTO)](HOWTO.fr.md)** · 📋 **[Notes de version (CHANGELOG)](../../CHANGELOG.gui.md)**
+📖 **[Guide d'utilisation (HOWTO)](HOWTO.fr.md)** · 🌍 **[Sites pris en charge (1 700+)](../../supportedsites.md)** · 📋 **[Notes de version (CHANGELOG)](../../CHANGELOG.gui.md)**
 
 ## Fonctionnalités principales
 

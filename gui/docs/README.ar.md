@@ -1,10 +1,10 @@
-# <span style="color:#E30A17">Yeni Ufuklar</span> - منزّل يوتيوب
+# <span style="color:#E30A17">Yeni Ufuklar</span> - منزّل الوسائط
 
 🌐 [Türkçe](README.tr.md) · [English](README.en.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [فارسی](README.fa.md) · [Ελληνικά](README.el.md) · [Italiano](README.it.md) · [Español](README.es.md) · [Azərbaycan](README.az.md) · [Português](README.pt.md) · [中文](README.zh.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md)
 
 > تطبيق سطح مكتب مفتوح المصدر بواجهة تدعم 15 لغة مع محاذاة من اليمين إلى اليسار (RTL)، دبلجة متعددة القنوات، ترجمات `.srt` ذكية، منتقي قوائم التشغيل، وتثبيت تلقائي لـ FFmpeg.
 
-📖 **[دليل الاستخدام (HOWTO)](HOWTO.ar.md)** · 📋 **[سجل التغييرات (CHANGELOG)](../../CHANGELOG.gui.md)**
+📖 **[دليل الاستخدام (HOWTO)](HOWTO.ar.md)** · 🌍 **[المواقع المدعومة (+1700)](../../supportedsites.md)** · 📋 **[سجل التغييرات (CHANGELOG)](../../CHANGELOG.gui.md)**
 
 ## الميزات الرئيسية
 

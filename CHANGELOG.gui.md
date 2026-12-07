@@ -4,6 +4,16 @@ All notable changes to the **Yeni Ufuklar - YouTube İndirici** desktop GUI fork
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.0.1] - 2026-12-07
+
+### Changed
+- **Brand Subtitle Refresh (`Yeni Ufuklar - Medya İndirici`):** Renamed subtitle from `YouTube İndirici` / `YouTube Downloader` to `Medya İndirici` / `Media Downloader` across all 15 locales, `gui/__init__.py`, `gui/win_shortcut.py`, installers, and documentation to reflect support for 1,700+ media websites.
+- **Updated Supported Sites (`supportedsites.md`):** Regenerated `supportedsites.md` from synced upstream `yt-dlp` (`2026.12.06`) extractors (including `nrlwatch`, `SPWN`, `SPWNCrew`), linked it from `README.md`, all 15 `gui/docs/README.<lang>.md` & `HOWTO.<lang>.md`, and bundled it in portable ZIP builds and `gui/updater.py`.
+
+### Added
+- **Supported Sites Button in About Dialog:** Added a localized **"Desteklenen Siteler (1.700+)"** (`dialog.about_btn_sites`) button in the `i` About/Licenses dialog linking directly to `supportedsites.md`.
+- **Supported Site Tooltip:** Updated `tip.url` across all 15 languages to highlight support for YouTube and 1,700+ supported sites.
+
 ## [2.0.0] - 2026-12-07
 
 ### Added

@@ -1,10 +1,10 @@
-# <span style="color:#E30A17">Yeni Ufuklar</span> - YouTube ダウンローダー
+# <span style="color:#E30A17">Yeni Ufuklar</span> - メディアダウンローダー
 
 🌐 [Türkçe](README.tr.md) · [English](README.en.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [فارسی](README.fa.md) · [Ελληνικά](README.el.md) · [Italiano](README.it.md) · [Español](README.es.md) · [Azərbaycan](README.az.md) · [Português](README.pt.md) · [中文](README.zh.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md)
 
 > 15言語のライブ切替UI、複数吹替音声の統合、スマート `.srt` 字幕、プレイリスト選択、FFmpeg 自動セットアップを備えたデスクトップダウンローダー。
 
-📖 **[ユーザーガイド (HOWTO)](HOWTO.ja.md)** · 📋 **[変更履歴 (CHANGELOG)](../../CHANGELOG.gui.md)**
+📖 **[ユーザーガイド (HOWTO)](HOWTO.ja.md)** · 🌍 **[対応サイト一覧 (1,700+)](../../supportedsites.md)** · 📋 **[変更履歴 (CHANGELOG)](../../CHANGELOG.gui.md)**
 
 ## 主な機能
 

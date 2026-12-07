@@ -1,10 +1,12 @@
-# Yeni Ufuklar - YouTube İndirici · Kullanım Kılavuzu
+# Yeni Ufuklar - Medya İndirici · Kullanım Kılavuzu
 
 🌐 [Türkçe](HOWTO.tr.md) · [English](HOWTO.en.md) · [Deutsch](HOWTO.de.md) · [Français](HOWTO.fr.md) · [العربية](HOWTO.ar.md) · [Русский](HOWTO.ru.md) · [فارسی](HOWTO.fa.md) · [Ελληνικά](HOWTO.el.md) · [Italiano](HOWTO.it.md) · [Español](HOWTO.es.md) · [Azərbaycan](HOWTO.az.md) · [Português](HOWTO.pt.md) · [中文](HOWTO.zh.md) · [日本語](HOWTO.ja.md) · [हिन्दी](HOWTO.hi.md)
 
+🌍 **[Desteklenen Siteler (1.700+)](../../supportedsites.md)**
+
 ## 1. Hızlı Başlangıç
 
-- YouTube video veya oynatma listesi bağlantısını **Medya Bağlantısı (URL)** kutusuna yapıştırın (veya **Yapıştır** düğmesine basın).
+- YouTube ve [1.700+ desteklenen siteden](../../supportedsites.md) video, ses veya oynatma listesi bağlantısını **Medya Bağlantısı (URL)** kutusuna yapıştırın (veya **Yapıştır** düğmesine basın).
 - Bağlantı otomatik çözümlenir veya **Bilgi Getir** ile başlık, süre, kaliteler, dublajlar ve altyazılar yüklenir.
 - Hedef klasörü seçip **İndirmeyi Başlat** düğmesine tıklayın.
 

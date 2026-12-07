@@ -1,5 +1,5 @@
 {
-  "app.subtitle": "YouTube İndirici",
+  "app.subtitle": "Medya İndirici",
   "app.version": "Sürüm {version}",
   "btn.update": "Güncelleme Kontrolü",
   "btn.update_available": "Güncelleme Var ({version})",
@@ -118,6 +118,7 @@
   "dialog.about_attribution": "Bu uygulama yt-dlp çekirdeği (The Unlicense / Kamu Malı) üzerine geliştirilmiştir.\nMedya birleştirme ve altyazı dönüştürme işlemleri FFmpeg (LGPL/GPL) ile yürütülür.\nTarayıcı taklidi desteği curl_cffi (MIT) tarafından sağlanır.",
   "dialog.about_btn_repo": "Yeni Ufuklar GitHub",
   "dialog.about_btn_upstream": "yt-dlp Projesi",
+  "dialog.about_btn_sites": "Desteklenen Siteler (1.700+)",
   "dialog.ffmpeg_title": "FFmpeg Bilgisi",
   "dialog.ffmpeg_ok": "FFmpeg aktif olarak kullanılıyor:\n{path}\n\nYüksek çözünürlüklü video/ses birleştirme, MKV paketleme, zaman aralığı kesme, altyazı/kapak gömme ve MP3/WAV/FLAC dönüşümleri etkindir.",
   "dialog.ffmpeg_missing": "FFmpeg bulunamadı.\n\nKurulum seçenekleri:\n1. Kurulum klasöründeki install_ffmpeg betiğini çalıştırın.\n2. Windows'ta: winget install -e --id Gyan.FFmpeg\n3. Taşınabilir ffmpeg ikilisini uygulama yanındaki 'ffmpeg' klasörüne koyun.",
@@ -148,7 +149,7 @@
   "tip.about": "Uygulama sürümü, yt-dlp atıfı ve açık kaynak lisans bilgilerini gösterir.",
   "tip.update": "Yeni sürüm olup olmadığını denetler (kırmızı = yeni güncelleme var, yeşil = güncel).",
   "tip.ffmpeg_badge": "FFmpeg durumunu ve kurulum bilgisini gösterir.",
-  "tip.url": "İndirmek istediğiniz YouTube video, kısa video veya oynatma listesi bağlantısını buraya girin.",
+  "tip.url": "YouTube ve desteklenen 1.700+ siteden video, kısa video veya oynatma listesi bağlantısını buraya girin.",
   "tip.paste": "Panodaki bağlantıyı yapıştırır ve medya bilgilerini otomatik getirir.",
   "tip.clear_url": "Bağlantı kutusunu temizler ve geçerli video önizlemesini sıfırlar.",
   "tip.fetch": "Videonun çözünürlük, format, dublaj ve altyazı seçeneklerini indirilebilir akışlardan önceden listeler.",

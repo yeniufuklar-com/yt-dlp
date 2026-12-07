@@ -1,10 +1,10 @@
-# <span style="color:#E30A17">Yeni Ufuklar</span> - Загрузчик YouTube
+# <span style="color:#E30A17">Yeni Ufuklar</span> - Загрузчик медиа
 
 🌐 [Türkçe](README.tr.md) · [English](README.en.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [العربية](README.ar.md) · [Русский](README.ru.md) · [فارسی](README.fa.md) · [Ελληνικά](README.el.md) · [Italiano](README.it.md) · [Español](README.es.md) · [Azərbaycan](README.az.md) · [Português](README.pt.md) · [中文](README.zh.md) · [日本語](README.ja.md) · [हिन्दी](README.hi.md)
 
 > Современный кроссплатформенный загрузчик с интерфейсом на 15 языках, многодорожечным дубляжом, умными субтитрами `.srt`, выбором видео из плейлистов и автоустановкой FFmpeg.
 
-📖 **[Руководство пользователя (HOWTO)](HOWTO.ru.md)** · 📋 **[История изменений (CHANGELOG)](../../CHANGELOG.gui.md)**
+📖 **[Руководство пользователя (HOWTO)](HOWTO.ru.md)** · 🌍 **[Поддерживаемые сайты (1700+)](../../supportedsites.md)** · 📋 **[История изменений (CHANGELOG)](../../CHANGELOG.gui.md)**
 
 ## Основные возможности
 

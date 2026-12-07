@@ -1,5 +1,5 @@
 {
-  "app.subtitle": "Downloader YouTube",
+  "app.subtitle": "Downloader Media",
   "app.version": "Versione {version}",
   "btn.update": "Controlla aggiornamenti",
   "btn.update_available": "Aggiornamento ({version})",
@@ -118,6 +118,7 @@
   "dialog.about_attribution": "Basato sul motore yt-dlp (The Unlicense / Dominio pubblico).\nConversione e unione tramite FFmpeg (LGPL/GPL).\nImpersonazione browser via curl_cffi (MIT).",
   "dialog.about_btn_repo": "Yeni Ufuklar GitHub",
   "dialog.about_btn_upstream": "Progetto yt-dlp",
+  "dialog.about_btn_sites": "Siti Supportati (1.700+)",
   "dialog.ffmpeg_title": "Informazioni FFmpeg",
   "dialog.ffmpeg_ok": "FFmpeg pronto:\n{path}",
   "dialog.ffmpeg_missing": "FFmpeg non trovato.\n\nEsegui install_ffmpeg o installa FFmpeg.",
@@ -148,7 +149,7 @@
   "tip.about": "Mostra versione, crediti yt-dlp e licenze.",
   "tip.update": "Controlla nuovi aggiornamenti.",
   "tip.ffmpeg_badge": "Mostra lo stato di FFmpeg.",
-  "tip.url": "Inserisci il link YouTube.",
+  "tip.url": "Inserisci un URL video, audio o playlist da YouTube o da oltre 1.700 siti supportati.",
   "tip.paste": "Incolla e analizza il link.",
   "tip.clear_url": "Pulisce il campo URL.",
   "tip.fetch": "Mostra risoluzioni, formati, audio e sottotitoli.",

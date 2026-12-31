@@ -84,6 +84,8 @@
   "format.wav": "WAV (Без потерь)",
   "format.flac": "FLAC (Без потерь)",
   "cookie.none": "Нет (Отключено)",
+  "cookie.file": "Файл cookies.txt",
+  "cookie.file_dialog_title": "Выберите файл cookies.txt",
   "audio.auto": "Оригинал / По умолчанию",
   "audio.all": "Встроить все дорожки ({count})",
   "audio.multi": "Мульти-дубляж ({count}: {codes})",

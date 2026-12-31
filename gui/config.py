@@ -71,7 +71,7 @@ def get_config_path() -> Path:
     return get_user_config_dir() / CONFIG_FILENAME
 
 
-VALID_BROWSERS = ("none", "chrome", "edge", "firefox", "brave", "opera", "vivaldi")
+VALID_BROWSERS = ("none", "chrome", "edge", "firefox", "brave", "opera", "vivaldi", "file")
 VALID_THEMES = ("light", "dark")
 VALID_FILENAME_TEMPLATES = ("title", "uploader_title", "date_title", "index_title")
 
@@ -94,6 +94,7 @@ class AppConfig:
     embed_metadata: bool = False
     sponsorblock: bool = False
     cookies_browser: str = "none"
+    cookies_file: str = ""
     show_advanced: bool = False
     overwrite_existing: bool = False
     language: str = ""
@@ -118,6 +119,7 @@ class AppConfig:
         audio_format = self.audio_format if self.audio_format in ("mp3", "m4a", "opus", "wav", "flac") else "mp3"
         sub_langs = (self.sub_langs or "tr,en").strip() or "tr,en"
         cookies_browser = self.cookies_browser if self.cookies_browser in VALID_BROWSERS else "none"
+        cookies_file = (self.cookies_file or "").strip() if isinstance(self.cookies_file, str) else ""
         raw_lang = (self.language or "").strip().lower()
         language = (
             raw_lang
@@ -145,6 +147,7 @@ class AppConfig:
             embed_metadata=bool(self.embed_metadata),
             sponsorblock=bool(self.sponsorblock),
             cookies_browser=cookies_browser,
+            cookies_file=cookies_file,
             show_advanced=bool(self.show_advanced),
             overwrite_existing=bool(self.overwrite_existing),
             language=language,
@@ -182,6 +185,7 @@ def load_config(config_path: Path | None = None) -> AppConfig:
             embed_metadata=bool(raw.get("embed_metadata", False)),
             sponsorblock=bool(raw.get("sponsorblock", False)),
             cookies_browser=str(raw.get("cookies_browser", "none")),
+            cookies_file=str(raw.get("cookies_file", "")),
             show_advanced=bool(raw.get("show_advanced", False)),
             overwrite_existing=bool(raw.get("overwrite_existing", False)),
             language=str(raw.get("language", "")),

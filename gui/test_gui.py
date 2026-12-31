@@ -1894,6 +1894,50 @@ class UpdaterTests(unittest.TestCase):
         self.assertNotIn("[%(id)s]", opts_chap["outtmpl"]["chapter"])
         self.assertIn("FFmpegSplitChapters", [p["key"] for p in opts_chap["postprocessors"]])
 
+    def test_cookies_file_and_error_hints(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cookie_path = Path(tmp) / "cookies.txt"
+            cookie_path.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
+
+            cfg_path = Path(tmp) / "config.json"
+            cfg = AppConfig(cookies_browser="file", cookies_file=str(cookie_path))
+            save_config(cfg, cfg_path)
+            loaded = load_config(cfg_path)
+            self.assertEqual(loaded.cookies_browser, "file")
+            self.assertEqual(loaded.cookies_file, str(cookie_path))
+
+            opts_file = build_ydl_options(
+                DownloadRequest(
+                    url="https://x.y/z",
+                    output_dir=tmp,
+                    cookies_browser="file",
+                    cookies_file=str(cookie_path),
+                )
+            )
+            self.assertEqual(opts_file.get("cookiefile"), str(cookie_path))
+            self.assertNotIn("cookiesfrombrowser", opts_file)
+
+            opts_none = build_ydl_options(
+                DownloadRequest(
+                    url="https://x.y/z",
+                    output_dir=tmp,
+                    cookies_browser="none",
+                    cookies_file=str(cookie_path),
+                )
+            )
+            self.assertNotIn("cookiefile", opts_none)
+            self.assertNotIn("cookiesfrombrowser", opts_none)
+
+        msg_db = translate_error(RuntimeError("ERROR: Could not copy Chrome cookie database"))
+        self.assertIn("cookies.txt", msg_db)
+        self.assertIn("Firefox", msg_db)
+
+        msg_bot = translate_error(
+            RuntimeError("ERROR: [youtube] abc: Sign in to confirm you're not a bot.")
+        )
+        self.assertIn("bot", msg_bot.lower())
+        self.assertIn("cookies.txt", msg_bot)
+
 
 if __name__ == "__main__":
     unittest.main()

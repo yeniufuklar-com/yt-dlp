@@ -84,6 +84,8 @@
   "format.wav": "WAV (Lossless)",
   "format.flac": "FLAC (Lossless)",
   "cookie.none": "None (Disabled)",
+  "cookie.file": "cookies.txt File",
+  "cookie.file_dialog_title": "Select cookies.txt File",
   "audio.auto": "Original / Default",
   "audio.all": "Embed All Audio Tracks ({count} langs)",
   "audio.multi": "Multi-Dub ({count} langs: {codes})",

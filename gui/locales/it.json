@@ -84,6 +84,8 @@
   "format.wav": "WAV (Senza perdite)",
   "format.flac": "FLAC (Senza perdite)",
   "cookie.none": "Nessuno (Disattivato)",
+  "cookie.file": "File cookies.txt",
+  "cookie.file_dialog_title": "Seleziona file cookies.txt",
   "audio.auto": "Originale / Predefinito",
   "audio.all": "Incorpora tutte le tracce audio ({count})",
   "audio.multi": "Multi-doppiaggio ({count}: {codes})",

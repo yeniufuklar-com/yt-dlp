@@ -84,6 +84,8 @@
   "format.wav": "WAV (İtkisiz)",
   "format.flac": "FLAC (İtkisiz)",
   "cookie.none": "Yoxdur (Deaktiv)",
+  "cookie.file": "cookies.txt Faylı",
+  "cookie.file_dialog_title": "cookies.txt Faylı Seç",
   "audio.auto": "Orijinal / Standart",
   "audio.all": "Bütün səs kanallarını əlavə et ({count})",
   "audio.multi": "Çoxlu dublyaj ({count}: {codes})",

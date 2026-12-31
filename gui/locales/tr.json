@@ -84,6 +84,8 @@
   "format.wav": "WAV (Kayıpsız)",
   "format.flac": "FLAC (Kayıpsız)",
   "cookie.none": "Yok (Devre Dışı)",
+  "cookie.file": "cookies.txt Dosyası",
+  "cookie.file_dialog_title": "cookies.txt Dosyası Seç",
   "audio.auto": "Orijinal / Varsayılan",
   "audio.all": "Tüm Ses Kanallarını Göm ({count} dil)",
   "audio.multi": "Çoklu Dublaj ({count} dil: {codes})",

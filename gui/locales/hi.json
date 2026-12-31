@@ -84,6 +84,8 @@
   "format.wav": "WAV (दोषरहित)",
   "format.flac": "FLAC (दोषरहित)",
   "cookie.none": "कोई नहीं (बंद)",
+  "cookie.file": "cookies.txt फ़ाइल",
+  "cookie.file_dialog_title": "cookies.txt फ़ाइल चुनें",
   "audio.auto": "मूल / डिफ़ॉल्ट",
   "audio.all": "सभी ऑडियो ट्रैक एम्बेड करें ({count})",
   "audio.multi": "मल्टी-डब ({count}: {codes})",

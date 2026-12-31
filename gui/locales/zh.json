@@ -84,6 +84,8 @@
   "format.wav": "WAV (无损)",
   "format.flac": "FLAC (无损)",
   "cookie.none": "无 (禁用)",
+  "cookie.file": "cookies.txt 文件",
+  "cookie.file_dialog_title": "选择 cookies.txt 文件",
   "audio.auto": "原始 / 默认",
   "audio.all": "嵌入全部音轨 ({count} 种语言)",
   "audio.multi": "多音轨 ({count}: {codes})",

@@ -84,6 +84,8 @@
   "format.wav": "WAV (بدون افت)",
   "format.flac": "FLAC (بدون افت)",
   "cookie.none": "هیچ‌کدام (غیرفعال)",
+  "cookie.file": "فایل cookies.txt",
+  "cookie.file_dialog_title": "انتخاب فایل cookies.txt",
   "audio.auto": "اصلی / پیش‌فرض",
   "audio.all": "جاسازی همه زبان‌های صدا ({count})",
   "audio.multi": "دوبله چندگانه ({count}: {codes})",

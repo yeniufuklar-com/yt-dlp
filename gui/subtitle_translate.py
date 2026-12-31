@@ -365,6 +365,7 @@ def download_temp_source_srt(
     log_cb: Callable[[str], None] | None = None,
     proxy: str = "",
     js_runtime: tuple[str, str] | None = None,
+    cookies_file: str = "",
 ) -> Path | None:
     """Videonun tek bir orijinal altyazısını geçici klasöre .srt olarak indirir."""
     temp_dir.mkdir(parents=True, exist_ok=True)
@@ -380,7 +381,11 @@ def download_temp_source_srt(
         "nocolor": True,
         "ignoreerrors": True,
     }
-    if cookies_browser and cookies_browser != "none":
+    if cookies_browser == "file":
+        cleaned_file = (cookies_file or "").strip()
+        if cleaned_file and Path(cleaned_file).expanduser().is_file():
+            opts["cookiefile"] = str(Path(cleaned_file).expanduser())
+    elif cookies_browser and cookies_browser != "none":
         opts["cookiesfrombrowser"] = (cookies_browser, None, None, None)
     if proxy and proxy.strip():
         opts["proxy"] = proxy.strip()

@@ -150,6 +150,7 @@ class DownloadRequest:
     embed_metadata: bool = False
     sponsorblock: bool = False
     cookies_browser: str = "none"
+    cookies_file: str = ""
     download_archive: str | None = None
     audio_language: str = "auto"
     audio_languages: list[str] = field(default_factory=list)
@@ -248,6 +249,21 @@ def translate_error(exc: Exception) -> str:
         return "Video bulunamadı veya kaldırılmış olabilir."
     if "sign in to confirm your age" in lower or "age-restricted" in lower:
         return "Bu içerik yaş sınırı veya oturum açma gerektiriyor."
+    if "not a bot" in lower or "sign in to confirm" in lower:
+        return (
+            "YouTube bot doğrulaması istiyor. Çerez seçeneğinden 'Firefox' veya "
+            "eklentiyle dışa aktarılmış bir 'cookies.txt Dosyası' seçip tekrar deneyin."
+        )
+    if (
+        "could not copy" in lower
+        or "cookie database" in lower
+        or "failed to decrypt" in lower
+        or "app-bound" in lower
+    ):
+        return (
+            "Tarayıcı çerez veritabanı okunamadı (tarayıcı açık olabilir veya Windows şifrelemesi engelliyor olabilir). "
+            "Tarayıcıyı tamamen kapatıp tekrar deneyin, 'Firefox' seçin veya 'cookies.txt Dosyası' kullanın."
+        )
     if "ffmpeg" in lower and ("not found" in lower or "installed" in lower):
         return "Bu işlem için FFmpeg gerekli ancak bulunamadı. Lütfen FFmpeg ekleyin."
     if any(k in lower for k in ("timed out", "connection", "name resolution", "getaddrinfo", "network")):
@@ -819,8 +835,7 @@ def build_ydl_options(
             [[start_sec or 0.0, end_sec if end_sec is not None else float("inf")]],
         )
 
-    if req.cookies_browser and req.cookies_browser != "none":
-        opts["cookiesfrombrowser"] = (req.cookies_browser, None, None, None)
+    apply_cookie_options(opts, req.cookies_browser, req.cookies_file)
 
     if req.ffmpeg_location:
         opts["ffmpeg_location"] = req.ffmpeg_location
@@ -977,6 +992,20 @@ def build_ydl_options(
     return opts
 
 
+def apply_cookie_options(
+    opts: dict[str, Any],
+    cookies_browser: str = "none",
+    cookies_file: str = "",
+) -> None:
+    """Seçili tarayıcı veya cookies.txt dosyasını yt-dlp seçeneklerine ekler."""
+    if cookies_browser == "file":
+        cleaned_file = (cookies_file or "").strip()
+        if cleaned_file and Path(cleaned_file).expanduser().is_file():
+            opts["cookiefile"] = str(Path(cleaned_file).expanduser())
+    elif cookies_browser and cookies_browser != "none":
+        opts["cookiesfrombrowser"] = (cookies_browser, None, None, None)
+
+
 def fetch_video_info(
     url: str,
     cancel_event: threading.Event,
@@ -985,6 +1014,7 @@ def fetch_video_info(
     include_playlist: bool = False,
     proxy: str = "",
     js_runtime: tuple[str, str] | None = None,
+    cookies_file: str = "",
 ) -> VideoInfo:
     """Verilen URL'nin temel meta verilerini, mevcut çözünürlük ve akış formatlarını çeker."""
     if cancel_event.is_set():
@@ -999,8 +1029,7 @@ def fetch_video_info(
         "skip_download": True,
         "logger": GuiLogger(log_cb),
     }
-    if cookies_browser and cookies_browser != "none":
-        opts["cookiesfrombrowser"] = (cookies_browser, None, None, None)
+    apply_cookie_options(opts, cookies_browser, cookies_file)
     if proxy and proxy.strip():
         opts["proxy"] = proxy.strip()
     if js_runtime and js_runtime[0]:

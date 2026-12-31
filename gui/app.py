@@ -205,6 +205,7 @@ def _get_browser_cookie_pairs() -> list[tuple[str, str]]:
         ("brave", "Brave"),
         ("opera", "Opera"),
         ("vivaldi", "Vivaldi"),
+        ("file", t("cookie.file")),
     ]
 
 
@@ -809,6 +810,7 @@ class YtDlpGuiApp:
         self.var_proxy = tk.StringVar(value=self.config.proxy)
         self.var_notify_complete = tk.BooleanVar(value=self.config.notify_on_complete)
         self.var_browser_label = tk.StringVar()
+        self.var_cookies_file = tk.StringVar(value=self.config.cookies_file)
         self.var_ui_lang_label = tk.StringVar()
         self.var_audio_lang_label = tk.StringVar(value=t("audio.auto"))
         self.var_audio_lang_hint = tk.StringVar(value="")
@@ -845,6 +847,7 @@ class YtDlpGuiApp:
             self.var_rate_limit,
             self.var_proxy,
             self.var_browser_label,
+            self.var_cookies_file,
             self.var_quality_label,
             self.var_format_label,
             self.var_audio_lang_label,
@@ -1330,6 +1333,14 @@ class YtDlpGuiApp:
             width=16,
         )
         self.combo_browser.pack(side="left")
+        self.combo_browser.bind("<<ComboboxSelected>>", self._on_browser_cookie_changed)
+        self.btn_cookies_file = ttk.Button(
+            extra_right,
+            text=t("btn.browse"),
+            command=self._on_browse_cookies_file,
+            width=10,
+        )
+        self._update_cookies_file_controls()
 
         # Satır 3: Mevcut Dosya Üzerine Yazma
         self.chk_overwrite = ttk.Checkbutton(
@@ -1644,6 +1655,10 @@ class YtDlpGuiApp:
         self._add_tooltip(self.chk_metadata, lambda: t("tip.metadata"))
         self._add_tooltip(self.chk_sponsorblock, lambda: t("tip.sponsorblock"))
         self._add_tooltip(self.combo_browser, lambda: t("tip.cookies"))
+        self._add_tooltip(
+            self.btn_cookies_file,
+            lambda: self.var_cookies_file.get().strip() or t("cookie.file_dialog_title"),
+        )
         self._add_tooltip(self.chk_overwrite, lambda: t("tip.overwrite"))
         self._add_tooltip(self.chk_split_chapters, lambda: t("tip.split_chapters"))
         self._add_tooltip(self.chk_subfolder, lambda: t("tip.subfolder"))
@@ -2111,6 +2126,7 @@ class YtDlpGuiApp:
         self.var_browser_label.set(
             next((lbl for key, lbl in browser_pairs if key == browser_key), browser_pairs[0][1])
         )
+        self._update_cookies_file_controls()
 
         self._refresh_quality_and_format_options()
         self._refresh_audio_language_options()
@@ -3520,6 +3536,7 @@ class YtDlpGuiApp:
         self.combo_rate_limit.configure(state=state_normal)
         self.entry_proxy.configure(state=state_normal)
         self.combo_browser.configure(state=state_combo)
+        self.btn_cookies_file.configure(state=state_normal)
         if lock_inputs:
             self.combo_audio_lang.configure(state="disabled")
             self.btn_audio_lang_picker.configure(state="disabled")
@@ -3563,6 +3580,41 @@ class YtDlpGuiApp:
     def _selected_browser_key(self) -> str:
         return self._browser_label_to_key.get(self.var_browser_label.get(), "none")
 
+    def _on_browser_cookie_changed(self, _event: object | None = None) -> None:
+        self._update_cookies_file_controls()
+        if self._selected_browser_key() == "file" and not self.var_cookies_file.get().strip():
+            self._on_browse_cookies_file()
+
+    def _update_cookies_file_controls(self) -> None:
+        if not hasattr(self, "btn_cookies_file"):
+            return
+        if self._selected_browser_key() == "file":
+            cfile = self.var_cookies_file.get().strip()
+            if cfile:
+                name = Path(cfile).name
+                display = name if len(name) <= 14 else f"{name[:11]}..."
+                self.btn_cookies_file.configure(text=display)
+            else:
+                self.btn_cookies_file.configure(text=t("btn.browse"))
+            self.btn_cookies_file.pack(side="left", padx=(4, 0))
+        else:
+            self.btn_cookies_file.pack_forget()
+
+    def _on_browse_cookies_file(self) -> None:
+        current = self.var_cookies_file.get().strip()
+        initial_dir = str(Path(current).parent) if current and Path(current).parent.is_dir() else str(Path.home())
+        chosen = filedialog.askopenfilename(
+            parent=self.root,
+            title=t("cookie.file_dialog_title"),
+            initialdir=initial_dir,
+            filetypes=[("Netscape Cookies (*.txt)", "*.txt"), ("All files (*.*)", "*.*")],
+        )
+        if chosen:
+            self.var_cookies_file.set(chosen)
+            self.config.cookies_file = chosen
+            save_config(self.config)
+            self._update_cookies_file_controls()
+
     def _selected_filename_template_key(self) -> str:
         return self._filename_tpl_label_to_key.get(self.var_filename_tpl_label.get(), "title")
 
@@ -3598,6 +3650,7 @@ class YtDlpGuiApp:
         self.config.proxy = self.var_proxy.get().strip()
         self.config.notify_on_complete = bool(self.var_notify_complete.get())
         self.config.cookies_browser = self._selected_browser_key()
+        self.config.cookies_file = self.var_cookies_file.get().strip()
 
     def _on_fetch_info(self) -> None:
         self._start_fetch_info(include_playlist=bool(self.var_download_playlist.get()), auto=False)
@@ -3611,6 +3664,7 @@ class YtDlpGuiApp:
             return
 
         browser = self._selected_browser_key()
+        cookies_file = self.var_cookies_file.get().strip()
         proxy_val = self.var_proxy.get().strip()
         js_rt = self._js_runtime_tuple()
         self._is_fetching_info = True
@@ -3633,6 +3687,7 @@ class YtDlpGuiApp:
                     cancel_event=fetch_cancel,
                     log_cb=lambda msg: self._event_queue.put(("log", msg)),
                     cookies_browser=browser,
+                    cookies_file=cookies_file,
                     include_playlist=include_playlist,
                     proxy=proxy_val,
                     js_runtime=js_rt,
@@ -3669,6 +3724,7 @@ class YtDlpGuiApp:
             "embed_metadata": req.embed_metadata,
             "sponsorblock": req.sponsorblock,
             "cookies_browser": req.cookies_browser,
+            "cookies_file": req.cookies_file,
             "audio_language": req.audio_language,
             "audio_languages": list(req.audio_languages),
             "overwrite_existing": req.overwrite_existing,
@@ -3717,6 +3773,9 @@ class YtDlpGuiApp:
             embed_metadata=bool(params.get("embed_metadata", self.config.embed_metadata)),
             sponsorblock=bool(params.get("sponsorblock", self.config.sponsorblock)),
             cookies_browser=str(params.get("cookies_browser") or self.config.cookies_browser),
+            cookies_file=str(
+                params.get("cookies_file") if params.get("cookies_file") is not None else self.config.cookies_file
+            ),
             download_archive=archive_path,
             audio_language=str(params.get("audio_language") or "auto"),
             audio_languages=[
@@ -3915,6 +3974,7 @@ class YtDlpGuiApp:
             embed_metadata=self.config.embed_metadata,
             sponsorblock=self.config.sponsorblock,
             cookies_browser=self.config.cookies_browser,
+            cookies_file=self.config.cookies_file,
             download_archive=archive_file,
             audio_language=self._selected_audio_lang_key,
             audio_languages=selected_audio_langs,
@@ -4151,6 +4211,7 @@ class YtDlpGuiApp:
                         temp_dir=Path(temp_dir_obj.name),
                         ffmpeg_location=req.ffmpeg_location,
                         cookies_browser=req.cookies_browser,
+                        cookies_file=req.cookies_file,
                         log_cb=lambda msg: self._event_queue.put(("log", msg)),
                         proxy=req.proxy,
                         js_runtime=req.js_runtime,

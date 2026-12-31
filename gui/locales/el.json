@@ -84,6 +84,8 @@
   "format.wav": "WAV (Χωρίς απώλειες)",
   "format.flac": "FLAC (Χωρίς απώλειες)",
   "cookie.none": "Κανένα (Ανενεργό)",
+  "cookie.file": "Αρχείο cookies.txt",
+  "cookie.file_dialog_title": "Επιλογή αρχείου cookies.txt",
   "audio.auto": "Πρωτότυπο / Προεπιλογή",
   "audio.all": "Ενσωμάτωση όλων των καναλιών ({count})",
   "audio.multi": "Πολλαπλές γλώσσες ({count}: {codes})",

@@ -84,6 +84,8 @@
   "format.wav": "WAV (بدون فقدان)",
   "format.flac": "FLAC (بدون فقدان)",
   "cookie.none": "بلا (معطل)",
+  "cookie.file": "ملف cookies.txt",
+  "cookie.file_dialog_title": "اختر ملف cookies.txt",
   "audio.auto": "الأصلي / الافتراضي",
   "audio.all": "تضمين جميع المسارات الصوتية ({count})",
   "audio.multi": "دبلجة متعددة ({count}: {codes})",

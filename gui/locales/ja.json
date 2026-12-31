@@ -84,6 +84,8 @@
   "format.wav": "WAV (無劣化)",
   "format.flac": "FLAC (無劣化)",
   "cookie.none": "なし (無効)",
+  "cookie.file": "cookies.txt ファイル",
+  "cookie.file_dialog_title": "cookies.txt ファイルを選択",
   "audio.auto": "オリジナル / デフォルト",
   "audio.all": "全音声トラックを埋め込む ({count})",
   "audio.multi": "マルチ音声 ({count}: {codes})",

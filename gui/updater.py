@@ -442,7 +442,12 @@ def check_git_updates(repo_root: Path | None = None, repo: str = FORK_REPO) -> U
                 remote_ver = _parse_app_version_from_source(ver_res.stdout)
         except Exception:
             pass
-        latest_display = remote_ver or remote_hash
+        if remote_ver and remote_ver != current_ver:
+            latest_display = remote_ver
+        elif remote_ver:
+            latest_display = f"{remote_ver} ({remote_hash})"
+        else:
+            latest_display = remote_hash
         return UpdateCheckResult(
             has_update=True,
             current_version=current_ver,
@@ -750,7 +755,12 @@ def check_fork_branch_updates(
             m = re.search(r"\bv(\d+\.\d+\.\d+)\b", commit_msg)
             if m:
                 remote_ver = m.group(1)
-        latest_display = remote_ver or short_remote
+        if remote_ver and remote_ver != current_ver:
+            latest_display = remote_ver
+        elif remote_ver:
+            latest_display = f"{remote_ver} ({short_remote})"
+        else:
+            latest_display = short_remote
         msg = f"Güncelleme var (Mevcut: {current_ver} → Yeni: {latest_display})"
     else:
         latest_display = current_ver

@@ -4,6 +4,15 @@ All notable changes to the **Yeni Ufuklar - YouTube İndirici** desktop GUI fork
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.1.1] - 2026-12-31
+
+### Added
+- **`cookies.txt` File Support (`cookiefile`):** Added `cookies.txt Dosyası` option to the browser cookie selector with a browse button, persisted `config.cookies_file`, and wired into downloads, metadata fetch, and subtitle translation fallback.
+- **Turkish Cookie & Bot Verification Error Hints:** Improved `translate_error()` messages for `Could not copy Chrome cookie database` / App-Bound Encryption errors and YouTube `Sign in to confirm you're not a bot` prompts.
+
+### Fixed
+- **Updater Version Display:** When a newer commit on `master` shares the same `APP_VERSION`, `gui/updater.py` now appends the short commit SHA (e.g. `2.1.0 (2d8e89d)`) instead of showing identical `Mevcut: 2.1.0 → Yeni: 2.1.0`.
+
 ## [2.1.0] - 2026-12-07
 
 ### Added

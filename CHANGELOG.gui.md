@@ -4,6 +4,12 @@ All notable changes to the **Yeni Ufuklar - YouTube İndirici** desktop GUI fork
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.1.2] - 2026-12-31
+
+### Changed
+- **Upstream `yt-dlp` Sync (`2026.12.12` + latest `upstream/master`, 37 commits):** Merged `curl_cffi 0.17.1` compatibility, YouTube livestream muxed m3u8 & JS fixes, fragment downloader options, format filtering fixes, `requests`/`urllib3` updates, and extractor fixes (`Naver`, `Bilibili`, `SVT Play`, `TV4`, `UR Play`, `xHamster`).
+- **Synced Upstream Docs:** Updated preserved `README.yt-dlp.md` from `upstream/master:README.md` and regenerated `supportedsites.md`.
+
 ## [2.1.1] - 2026-12-31
 
 ### Added

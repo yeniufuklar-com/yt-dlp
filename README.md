@@ -1,4 +1,4 @@
-# <span style="color:#E30A17">Yeni Ufuklar</span> - Medya İndirici (v2.1.0)
+# <span style="color:#E30A17">Yeni Ufuklar</span> - Medya İndirici (v2.1.2)
 
 🌐 **Read in your language / Kendi dilinizde okuyun:**
 [Türkçe](gui/docs/README.tr.md) · [English](gui/docs/README.en.md) · [Deutsch](gui/docs/README.de.md) · [Français](gui/docs/README.fr.md) · [العربية](gui/docs/README.ar.md) · [Русский](gui/docs/README.ru.md) · [فارسی](gui/docs/README.fa.md) · [Ελληνικά](gui/docs/README.el.md) · [Italiano](gui/docs/README.it.md) · [Español](gui/docs/README.es.md) · [Azərbaycan](gui/docs/README.az.md) · [Português](gui/docs/README.pt.md) · [中文](gui/docs/README.zh.md) · [日本語](gui/docs/README.ja.md) · [हिन्दी](gui/docs/README.hi.md)

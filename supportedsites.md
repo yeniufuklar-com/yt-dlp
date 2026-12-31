@@ -818,8 +818,7 @@ The only reliable way to check if a site is supported is to try it.
  - **Nate**
  - **NateProgram**
  - **NationalGeographicTV**
- - **Naver**
- - **Naver:live**
+ - **naver**: NAVER
  - **nba**: (**Currently broken**)
  - **nba:channel**: (**Currently broken**)
  - **nba:embed**: (**Currently broken**)

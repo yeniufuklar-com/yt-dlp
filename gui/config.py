@@ -105,6 +105,7 @@ class AppConfig:
     rate_limit: str = ""
     proxy: str = ""
     notify_on_complete: bool = True
+    live_from_start: bool = False
 
     def normalized(self) -> "AppConfig":
         """Geçersiz veya eksik alanları güvenli varsayılanlarla düzeltir."""
@@ -158,6 +159,7 @@ class AppConfig:
             rate_limit=rate_limit,
             proxy=proxy,
             notify_on_complete=bool(self.notify_on_complete),
+            live_from_start=bool(self.live_from_start),
         )
 
 
@@ -196,6 +198,7 @@ def load_config(config_path: Path | None = None) -> AppConfig:
             rate_limit=str(raw.get("rate_limit", "")),
             proxy=str(raw.get("proxy", "")),
             notify_on_complete=bool(raw.get("notify_on_complete", True)),
+            live_from_start=bool(raw.get("live_from_start", False)),
         ).normalized()
     except (OSError, ValueError, TypeError):
         return AppConfig().normalized()

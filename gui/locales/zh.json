@@ -239,5 +239,13 @@
   "chk.notify": "完成后通知 / 提示音",
   "tip.notify": "下载完成时弹出桌面通知并播放提示音。",
   "notify.complete_title": "下载完成",
-  "notify.complete_body": "{title} 已下载完成。"
+  "notify.complete_body": "{title} 已下载完成。",
+  "chk.live_from_start": "从头开始下载直播",
+  "hint.live_from_start": "（从头录制正在进行的直播）",
+  "tip.live_from_start": "从最早可用起点下载正在进行的直播 (--live-from-start)。对普通视频无影响。",
+  "preview.live_badge": " · 🔴 直播",
+  "status.live_recording": "🔴 正在录制直播（结束后自动完成）...",
+  "btn.stop_save_live": "停止并保存直播",
+  "status.live_stopping": "正在结束直播并封装文件...",
+  "status.live_saved": "直播已停止并保存：{filename}"
 }

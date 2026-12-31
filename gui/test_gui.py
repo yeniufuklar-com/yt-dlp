@@ -1949,6 +1949,64 @@ class UpdaterTests(unittest.TestCase):
             self.assertIn("Get cookies.txt LOCALLY", help_body)
             self.assertIn("robots.txt", help_body)
 
+    def test_live_from_start_and_live_monitor(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "config.json"
+            cfg = AppConfig(live_from_start=True)
+            save_config(cfg, cfg_path)
+            loaded = load_config(cfg_path)
+            self.assertTrue(loaded.live_from_start)
+
+            opts_live = build_ydl_options(
+                DownloadRequest(url="https://x.y/z", output_dir=tmp, mode="video", live_from_start=True)
+            )
+            self.assertTrue(opts_live.get("live_from_start"))
+
+            opts_off = build_ydl_options(
+                DownloadRequest(url="https://x.y/z", output_dir=tmp, mode="video", live_from_start=False)
+            )
+            self.assertNotIn("live_from_start", opts_off)
+
+            opts_sub = build_ydl_options(
+                DownloadRequest(url="https://x.y/z", output_dir=tmp, mode="subs_only", live_from_start=True)
+            )
+            self.assertNotIn("live_from_start", opts_sub)
+
+        from gui.backend import VideoInfo
+        vi = VideoInfo(url="https://x.y/z", title="Live", uploader="Ch", duration_str="?", is_live=True)
+        self.assertTrue(vi.is_live)
+
+        for lang_code in ("tr", "en"):
+            locale_data = json.loads(
+                (Path(__file__).resolve().parent / "locales" / f"{lang_code}.json").read_text(encoding="utf-8")
+            )
+            for key in (
+                "chk.live_from_start",
+                "hint.live_from_start",
+                "tip.live_from_start",
+                "preview.live_badge",
+                "status.live_recording",
+                "btn.stop_save_live",
+                "status.live_stopping",
+                "status.live_saved",
+            ):
+                self.assertTrue(locale_data.get(key, "").strip(), f"Missing {key} in {lang_code}")
+
+        from gui.backend import _gracefully_stop_ffmpeg_proc
+
+        mock_stdin = unittest.mock.MagicMock()
+        mock_proc = unittest.mock.MagicMock()
+        mock_proc.poll.return_value = None
+        mock_proc.stdin = mock_stdin
+        mock_proc.wait.return_value = 0
+        _gracefully_stop_ffmpeg_proc(mock_proc, timeout=2.0)
+        mock_stdin.write.assert_called_once_with(b"q\n")
+        mock_stdin.flush.assert_called_once()
+        mock_stdin.close.assert_called_once()
+        mock_proc.wait.assert_called_once_with(timeout=2.0)
+        mock_proc.terminate.assert_not_called()
+        mock_proc.kill.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

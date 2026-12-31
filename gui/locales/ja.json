@@ -239,5 +239,13 @@
   "chk.notify": "完了時に通知 / サウンド",
   "tip.notify": "ダウンロード完了時にデスクトップ通知と効果音を鳴らします。",
   "notify.complete_title": "ダウンロード完了",
-  "notify.complete_body": "{title} のダウンロードが完了しました。"
+  "notify.complete_body": "{title} のダウンロードが完了しました。",
+  "chk.live_from_start": "ライブ配信を最初から保存",
+  "hint.live_from_start": "（配信中のライブを最初から録画します）",
+  "tip.live_from_start": "配信中のライブを最も早い開始位置からダウンロードします (--live-from-start)。通常動画には影響しません。",
+  "preview.live_badge": " · 🔴 ライブ",
+  "status.live_recording": "🔴 ライブ配信を録画中（終了時に自動完了します）...",
+  "btn.stop_save_live": "録画停止して保存",
+  "status.live_stopping": "ライブを終了してファイルを確定中...",
+  "status.live_saved": "ライブを停止して保存しました: {filename}"
 }

@@ -239,5 +239,13 @@
   "chk.notify": "Ειδοποίηση / ήχος στο τέλος",
   "tip.notify": "Εμφανίζει ειδοποίηση και ήχο όταν ολοκληρωθεί η λήψη.",
   "notify.complete_title": "Η λήψη ολοκληρώθηκε",
-  "notify.complete_body": "Το {title} ολοκληρώθηκε."
+  "notify.complete_body": "Το {title} ολοκληρώθηκε.",
+  "chk.live_from_start": "Λήψη ζωντανής ροής από την αρχή",
+  "hint.live_from_start": "(καταγράφει ενεργές ζωντανές ροές από την αρχή)",
+  "tip.live_from_start": "Κατεβάζει ενεργές ζωντανές ροές από το νωρίτερο διαθέσιμο σημείο (--live-from-start). Δεν επηρεάζει κανονικά βίντεο.",
+  "preview.live_badge": " · 🔴 LIVE",
+  "status.live_recording": "🔴 Καταγραφή ζωντανής ροής (ολοκληρώνεται αυτόματα)...",
+  "btn.stop_save_live": "Διακοπή & Αποθήκευση",
+  "status.live_stopping": "Τερματισμός ροής και ολοκλήρωση αρχείου...",
+  "status.live_saved": "Η ζωντανή ροή αποθηκεύτηκε: {filename}"
 }

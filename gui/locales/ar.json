@@ -239,5 +239,13 @@
   "chk.notify": "إشعار / تنبيه صوتي عند الانتهاء",
   "tip.notify": "يصدر تنبيهاً وإشعاراً عند اكتمال التنزيل.",
   "notify.complete_title": "اكتمل التنزيل",
-  "notify.complete_body": "تم تنزيل {title} بنجاح."
+  "notify.complete_body": "تم تنزيل {title} بنجاح.",
+  "chk.live_from_start": "تنزيل البث المباشر من البداية",
+  "hint.live_from_start": "(يسجل البث المباشر الجاري من بدايته)",
+  "tip.live_from_start": "ينزّل البث المباشر النشط من أقدم نقطة متاحة (--live-from-start). لا يؤثر على الفيديوهات العادية.",
+  "preview.live_badge": " · 🔴 مباشر",
+  "status.live_recording": "🔴 جاري تسجيل البث المباشر (يكتمل تلقائياً عند انتهائه)...",
+  "btn.stop_save_live": "إيقاف وحفظ البث",
+  "status.live_stopping": "جاري إنهاء البث وحفظ الملف...",
+  "status.live_saved": "تم إيقاف البث وحفظه: {filename}"
 }

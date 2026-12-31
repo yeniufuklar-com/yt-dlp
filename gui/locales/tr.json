@@ -239,5 +239,13 @@
   "chk.notify": "Bittiğinde bildirim / ses ver",
   "tip.notify": "İndirme tamamlandığında masaüstü bildirimi veya sesli uyarı verir.",
   "notify.complete_title": "İndirme Tamamlandı",
-  "notify.complete_body": "{title} başarıyla indirildi."
+  "notify.complete_body": "{title} başarıyla indirildi.",
+  "chk.live_from_start": "Canlı yayını baştan indir",
+  "hint.live_from_start": "(devam eden canlı yayınlarda baştan itibaren kaydeder)",
+  "tip.live_from_start": "Aktif canlı yayınlara sonradan katıldığınızda yayının erişilebilir en başından itibaren indirir (--live-from-start). Normal videolarda etkisi yoktur.",
+  "preview.live_badge": " · 🔴 CANLI",
+  "status.live_recording": "🔴 Canlı yayın kaydediliyor (yayın bitince otomatik tamamlanır)...",
+  "btn.stop_save_live": "Kaydı Bitir ve Kaydet",
+  "status.live_stopping": "Canlı kayıt sonlandırılıyor ve paketleniyor...",
+  "status.live_saved": "Canlı kayıt durduruldu ve kaydedildi: {filename}"
 }

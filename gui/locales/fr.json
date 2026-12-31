@@ -239,5 +239,13 @@
   "chk.notify": "Notifier / son en fin de tâche",
   "tip.notify": "Affiche une notification et émet un signal sonore une fois terminé.",
   "notify.complete_title": "Téléchargement terminé",
-  "notify.complete_body": "{title} a été téléchargé."
+  "notify.complete_body": "{title} a été téléchargé.",
+  "chk.live_from_start": "Télécharger le direct depuis le début",
+  "hint.live_from_start": "(enregistre les directs en cours depuis le début)",
+  "tip.live_from_start": "Télécharge les directs actifs depuis le début disponible (--live-from-start). Sans effet sur les vidéos normales.",
+  "preview.live_badge": " · 🔴 EN DIRECT",
+  "status.live_recording": "🔴 Enregistrement du direct (se termine automatiquement)...",
+  "btn.stop_save_live": "Arrêter et enregistrer",
+  "status.live_stopping": "Arrêt du direct et finalisation du fichier...",
+  "status.live_saved": "Direct arrêté et enregistré : {filename}"
 }

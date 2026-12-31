@@ -239,5 +239,13 @@
   "chk.notify": "اعلان / صدا هنگام اتمام",
   "tip.notify": "پس از پایان دانلود اعلان دسکتاپ و صدای هشدار پخش می‌کند.",
   "notify.complete_title": "دانلود کامل شد",
-  "notify.complete_body": "{title} با موفقیت دانلود شد."
+  "notify.complete_body": "{title} با موفقیت دانلود شد.",
+  "chk.live_from_start": "دانلود پخش زنده از ابتدا",
+  "hint.live_from_start": "(پخش زنده در حال اجرا را از ابتدا ضبط می‌کند)",
+  "tip.live_from_start": "پخش زنده فعال را از اولین لحظه در دسترس دانلود می‌کند (--live-from-start). روی ویدیوهای عادی اثری ندارد.",
+  "preview.live_badge": " · 🔴 زنده",
+  "status.live_recording": "🔴 در حال ضبط پخش زنده (با پایان پخش تکمیل می‌شود)...",
+  "btn.stop_save_live": "توقف و ذخیره پخش",
+  "status.live_stopping": "در حال پایان دادن و ذخیره فایل...",
+  "status.live_saved": "پخش زنده متوقف و ذخیره شد: {filename}"
 }

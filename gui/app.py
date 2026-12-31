@@ -535,6 +535,7 @@ class YtDlpGuiApp:
         self._cancel_event = threading.Event()
         self._worker_thread: threading.Thread | None = None
         self._is_busy = False
+        self._is_live_recording: bool = False
         self._is_indeterminate = False
         self._active_task_kind: str | None = None
         self._download_btn_state: str = "ready"
@@ -809,6 +810,7 @@ class YtDlpGuiApp:
         self.var_rate_limit = tk.StringVar(value=self.config.rate_limit or t("rate.unlimited"))
         self.var_proxy = tk.StringVar(value=self.config.proxy)
         self.var_notify_complete = tk.BooleanVar(value=self.config.notify_on_complete)
+        self.var_live_from_start = tk.BooleanVar(value=self.config.live_from_start)
         self.var_browser_label = tk.StringVar()
         self.var_cookies_file = tk.StringVar(value=self.config.cookies_file)
         self.var_ui_lang_label = tk.StringVar()
@@ -846,6 +848,7 @@ class YtDlpGuiApp:
             self.var_filename_tpl_label,
             self.var_rate_limit,
             self.var_proxy,
+            self.var_live_from_start,
             self.var_browser_label,
             self.var_cookies_file,
             self.var_quality_label,
@@ -1419,6 +1422,21 @@ class YtDlpGuiApp:
         )
         self.chk_notify.pack(side="left")
 
+        # Satır 6: Canlı Yayını Baştan İndir
+        self.chk_live_from_start = ttk.Checkbutton(
+            self.advanced_card,
+            text=t("chk.live_from_start"),
+            variable=self.var_live_from_start,
+            style="Card.TCheckbutton",
+        )
+        self.chk_live_from_start.grid(row=6, column=0, sticky="w", pady=(6, 0), padx=(0, 10))
+        self.lbl_live_from_start_hint = ttk.Label(
+            self.advanced_card,
+            text=t("hint.live_from_start"),
+            style="Muted.TLabel",
+        )
+        self.lbl_live_from_start_hint.grid(row=6, column=1, sticky="w", pady=(6, 0))
+
         # 2d. Eylem ve İlerleme Kartı
         progress_card = self._make_card(parent)
         progress_card._outer_frame.grid(row=4, column=0, sticky="ew", pady=(0, 6))  # type: ignore[attr-defined]
@@ -1673,6 +1691,7 @@ class YtDlpGuiApp:
         self._add_tooltip(self.combo_rate_limit, lambda: t("tip.rate_limit"))
         self._add_tooltip(self.entry_proxy, lambda: t("tip.proxy"))
         self._add_tooltip(self.chk_notify, lambda: t("tip.notify"))
+        self._add_tooltip(self.chk_live_from_start, lambda: t("tip.live_from_start"))
         self._add_tooltip(self.btn_download, lambda: t("tip.download"))
         self._add_tooltip(self.btn_cancel, lambda: t("tip.cancel"))
         self._add_tooltip(self.btn_open_completed, lambda: t("tip.open_completed"))
@@ -2068,6 +2087,8 @@ class YtDlpGuiApp:
                 if self._video_info.is_playlist
                 else ""
             )
+            if self._video_info.is_live:
+                extra += t("preview.live_badge")
             self.var_preview_meta.set(
                 t(
                     "preview.meta",
@@ -2112,6 +2133,8 @@ class YtDlpGuiApp:
         self.lbl_rate_limit.configure(text=t("label.rate_limit"))
         self.lbl_proxy.configure(text=t("label.proxy"))
         self.chk_notify.configure(text=t("chk.notify"))
+        self.chk_live_from_start.configure(text=t("chk.live_from_start"))
+        self.lbl_live_from_start_hint.configure(text=t("hint.live_from_start"))
 
         # Dosya adı şablonu ve hız sınırı değerlerini koruyarak güncelle
         tpl_key = self.config.filename_template if initial else self._selected_filename_template_key()
@@ -2141,7 +2164,7 @@ class YtDlpGuiApp:
         self._update_playlist_picker_button_label()
 
         self._set_download_button_state(self._download_btn_state)
-        self.btn_cancel.configure(text=t("btn.cancel"))
+        self.btn_cancel.configure(text=t("btn.stop_save_live") if self._is_live_recording else t("btn.cancel"))
         self.btn_open_completed.configure(text=t("btn.open_folder"))
         self.btn_clear_queue.configure(text=t("btn.clear_queue"))
         self._refresh_queue_banner()
@@ -2174,6 +2197,7 @@ class YtDlpGuiApp:
             self.lbl_preview_formats,
             self.lbl_status,
             self.lbl_overwrite_hint,
+            self.lbl_live_from_start_hint,
             self.lbl_playlist_hint,
             self.lbl_time_hint,
         ):
@@ -3530,6 +3554,9 @@ class YtDlpGuiApp:
             self._set_download_button_state("ready")
         self.btn_update.configure(state="disabled" if busy else "normal")
         self.btn_cancel.configure(state="normal" if busy else "disabled")
+        if not busy:
+            self._is_live_recording = False
+            self.btn_cancel.configure(text=t("btn.cancel"))
 
         self.chk_playlist.configure(state=state_normal)
         self.entry_time_start.configure(state=state_normal)
@@ -3537,6 +3564,7 @@ class YtDlpGuiApp:
         self.chk_metadata.configure(state=state_normal)
         self.chk_sponsorblock.configure(state=state_normal)
         self.chk_overwrite.configure(state=state_normal)
+        self.chk_live_from_start.configure(state=state_normal)
         self.chk_split_chapters.configure(state=state_normal)
         self.chk_subfolder.configure(state=state_normal)
         self.combo_filename_tpl.configure(state=state_combo)
@@ -3723,6 +3751,7 @@ class YtDlpGuiApp:
         self.config.rate_limit = self._selected_rate_limit_str()
         self.config.proxy = self.var_proxy.get().strip()
         self.config.notify_on_complete = bool(self.var_notify_complete.get())
+        self.config.live_from_start = bool(self.var_live_from_start.get())
         self.config.cookies_browser = self._selected_browser_key()
         self.config.cookies_file = self.var_cookies_file.get().strip()
 
@@ -3807,6 +3836,7 @@ class YtDlpGuiApp:
             "filename_template": req.filename_template,
             "rate_limit": req.rate_limit,
             "proxy": req.proxy,
+            "live_from_start": req.live_from_start,
         }
 
     def _request_from_history(self, entry: HistoryEntry, output_dir: str, use_archive: bool) -> DownloadRequest:
@@ -3862,6 +3892,7 @@ class YtDlpGuiApp:
             rate_limit=str(params.get("rate_limit") if params.get("rate_limit") is not None else self.config.rate_limit),
             proxy=str(params.get("proxy") if params.get("proxy") is not None else self.config.proxy),
             js_runtime=self._js_runtime_tuple(),
+            live_from_start=bool(params.get("live_from_start", self.config.live_from_start)),
         )
 
     @staticmethod
@@ -4059,6 +4090,7 @@ class YtDlpGuiApp:
             rate_limit=self.config.rate_limit,
             proxy=self.config.proxy,
             js_runtime=self._js_runtime_tuple(),
+            live_from_start=self.config.live_from_start,
         )
 
         if is_subs_only:
@@ -4193,6 +4225,14 @@ class YtDlpGuiApp:
             else:
                 self._set_status("İndirme tamamen iptal ediliyor...")
                 self._append_log("Kullanıcı listeyi devam kaydı olmadan iptal etti...")
+            return
+
+        if self._is_live_recording:
+            self._cancel_keep_resume = False
+            self._cancel_event.set()
+            self.btn_cancel.configure(state="disabled")
+            self._set_status(t("status.live_stopping"))
+            self._append_log("Kullanıcı canlı yayını durdurup o ana kadar olan kısmı kaydetmek istedi...")
             return
 
         self._cancel_keep_resume = False
@@ -4773,6 +4813,8 @@ class YtDlpGuiApp:
                 self._playlist_entries = []
                 self._playlist_selected_indices = None
                 self._update_playlist_picker_button_label()
+            if info.is_live:
+                extra += t("preview.live_badge")
             self.var_preview_meta.set(
                 t("preview.meta", uploader=info.uploader, duration=info.duration_str, extra=extra)
             )
@@ -4856,11 +4898,14 @@ class YtDlpGuiApp:
                 sub_report = {}
                 done_req = None
             filename = Path(filepath).name if filepath else ""
-            msg = (
-                t("status.download_done", filename=filename)
-                if filename
-                else t("status.download_done_generic")
-            )
+            if bool(sub_report.get("live_stopped_saved")) and filename:
+                msg = t("status.live_saved", filename=filename)
+            else:
+                msg = (
+                    t("status.download_done", filename=filename)
+                    if filename
+                    else t("status.download_done_generic")
+                )
             self._set_status(msg, is_success=True)
             self._append_log(msg)
             self._record_download_history("Tamamlandı", filepath=filepath, keep_archive=False)
@@ -5075,7 +5120,20 @@ class YtDlpGuiApp:
         percent = max(0.0, min(99.5, float(data.get("percent") or 0.0)))
         stage_label = str(data.get("stage_label") or "")
 
-        if phase == "subtitles":
+        if phase == "live":
+            self._is_live_recording = True
+            self.btn_cancel.configure(text=t("btn.stop_save_live"))
+            self._set_download_button_state("downloading")
+            self._set_progress_mode(True)
+            elapsed_str = str(data.get("elapsed_str") or "00:00")
+            dl_str = str(data.get("downloaded_str") or "")
+            self._set_status(f"{pl_prefix}{t('status.live_recording')}")
+            self.var_metrics.set(f"🔴 {elapsed_str} · {dl_str}" if dl_str else f"🔴 {elapsed_str}")
+        elif phase == "live_stopping":
+            self._set_progress_mode(True)
+            self.btn_cancel.configure(state="disabled")
+            self._set_status(f"{pl_prefix}{t('status.live_stopping')}")
+        elif phase == "subtitles":
             self._set_download_button_state("downloading")
             self._set_progress_mode(False)
             self.var_progress.set(percent)

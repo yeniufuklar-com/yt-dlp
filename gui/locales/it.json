@@ -239,5 +239,13 @@
   "chk.notify": "Notifica / suono al termine",
   "tip.notify": "Mostra una notifica e riproduce un avviso sonoro al completamento.",
   "notify.complete_title": "Download completato",
-  "notify.complete_body": "{title} completato."
+  "notify.complete_body": "{title} completato.",
+  "chk.live_from_start": "Scarica diretta dall'inizio",
+  "hint.live_from_start": "(registra le dirette attive dall'inizio)",
+  "tip.live_from_start": "Scarica le dirette attive dal punto iniziale disponibile (--live-from-start). Nessun effetto sui video normali.",
+  "preview.live_badge": " · 🔴 LIVE",
+  "status.live_recording": "🔴 Registrazione diretta (termina automaticamente alla fine)...",
+  "btn.stop_save_live": "Ferma e salva diretta",
+  "status.live_stopping": "Interruzione diretta e salvataggio file...",
+  "status.live_saved": "Diretta interrotta e salvata: {filename}"
 }

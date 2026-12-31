@@ -239,5 +239,13 @@
   "chk.notify": "Bei Abschluss benachrichtigen",
   "tip.notify": "Zeigt eine Desktop-Benachrichtigung und spielt einen Ton nach Abschluss.",
   "notify.complete_title": "Download abgeschlossen",
-  "notify.complete_body": "{title} wurde heruntergeladen."
+  "notify.complete_body": "{title} wurde heruntergeladen.",
+  "chk.live_from_start": "Livestream von Anfang an laden",
+  "hint.live_from_start": "(nimmt laufende Livestreams ab Beginn auf)",
+  "tip.live_from_start": "Lädt laufende Livestreams ab dem frühesten verfügbaren Zeitpunkt (--live-from-start). Bei normalen Videos ohne Wirkung.",
+  "preview.live_badge": " · 🔴 LIVE",
+  "status.live_recording": "🔴 Livestream wird aufgenommen (endet automatisch)...",
+  "btn.stop_save_live": "Aufnahme beenden & speichern",
+  "status.live_stopping": "Livestream wird beendet und gespeichert...",
+  "status.live_saved": "Livestream gestoppt und gespeichert: {filename}"
 }

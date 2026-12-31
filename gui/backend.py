@@ -127,6 +127,7 @@ class VideoInfo:
     subtitle_tracks: list[SubtitleTrack] = field(default_factory=list)
     thumbnail_url: str = ""
     chapters_count: int = 0
+    is_live: bool = False
 
 
 @dataclass
@@ -161,6 +162,7 @@ class DownloadRequest:
     rate_limit: str = ""
     proxy: str = ""
     js_runtime: tuple[str, str] | None = None
+    live_from_start: bool = False
 
 
 class GuiLogger:
@@ -835,6 +837,9 @@ def build_ydl_options(
             [[start_sec or 0.0, end_sec if end_sec is not None else float("inf")]],
         )
 
+    if req.live_from_start and req.mode != "subs_only":
+        opts["live_from_start"] = True
+
     apply_cookie_options(opts, req.cookies_browser, req.cookies_file)
 
     if req.ffmpeg_location:
@@ -1198,6 +1203,12 @@ def fetch_video_info(
                     break
     chapters_raw = target_info.get("chapters") or info.get("chapters") or []
     chapters_count = len(chapters_raw) if isinstance(chapters_raw, list) else 0
+    is_live = bool(
+        target_info.get("is_live")
+        or info.get("is_live")
+        or target_info.get("live_status") == "is_live"
+        or info.get("live_status") == "is_live"
+    )
 
     return VideoInfo(
         url=url,
@@ -1217,6 +1228,7 @@ def fetch_video_info(
         subtitle_tracks=subtitle_tracks,
         thumbnail_url=thumb_url,
         chapters_count=chapters_count,
+        is_live=is_live,
     )
 
 
@@ -1611,6 +1623,44 @@ class _DownloadProgressTracker:
         }
 
 
+def _gracefully_stop_ffmpeg_proc(proc: Any, timeout: float = 10.0) -> None:
+    """Canlı yayın kaydeden FFmpeg alt sürecine 'q' göndererek temizce kapatır."""
+    if proc is None:
+        return
+    try:
+        if proc.poll() is not None:
+            return
+    except Exception:
+        return
+    stdin = getattr(proc, "stdin", None)
+    if stdin is not None:
+        try:
+            stdin.write(b"q\n")
+            stdin.flush()
+            stdin.close()
+        except (OSError, ValueError, AttributeError):
+            pass
+    try:
+        proc.wait(timeout=timeout)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    except Exception:
+        return
+    try:
+        proc.terminate()
+        proc.wait(timeout=3.0)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    except Exception:
+        return
+    try:
+        proc.kill()
+    except Exception:
+        pass
+
+
 class _GuiYoutubeDL(YoutubeDL):
     """Altyazı indirme hatalarında (ör. HTTP 429) yeniden deneyen, videoyu kesmeyen ve tekdüze ilerleme sağlayan sarmalayıcı."""
 
@@ -1619,12 +1669,18 @@ class _GuiYoutubeDL(YoutubeDL):
         params: dict[str, Any] | None = None,
         auto_init: bool = True,
         progress_tracker: _DownloadProgressTracker | None = None,
+        live_progress_cb: Callable[[dict[str, Any]], None] | None = None,
+        cancel_event: threading.Event | None = None,
+        live_state: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(params=params, auto_init=auto_init)
         self.downloaded_subtitles: dict[str, str] = {}
         self.missing_subtitles: list[str] = []
         self.last_info_dict: dict[str, Any] | None = None
         self._progress_tracker = progress_tracker
+        self._live_progress_cb = live_progress_cb
+        self._cancel_event = cancel_event
+        self._live_state = live_state
 
     def process_info(self, info_dict: dict[str, Any]) -> Any:
         if self._progress_tracker is not None and isinstance(info_dict, dict):
@@ -1634,6 +1690,88 @@ class _GuiYoutubeDL(YoutubeDL):
     def dl(self, name: str, info: dict[str, Any], subtitle: bool = False, test: bool = False) -> Any:
         if not test and self._progress_tracker is not None and isinstance(info, dict):
             self._progress_tracker.begin_dl(info, subtitle=subtitle)
+        is_live_dl = (
+            not test
+            and not subtitle
+            and isinstance(info, dict)
+            and bool(info.get("is_live") or info.get("live_status") == "is_live")
+        )
+        if is_live_dl and (self._live_progress_cb is not None or self._cancel_event is not None):
+            import yt_dlp.downloader.external as _ext_dl
+
+            started_at = time.monotonic()
+            stop_evt = threading.Event()
+            part_path = Path(f"{name}.part")
+            final_path = Path(name)
+            title_txt = str(info.get("title") or "")
+            cb = self._live_progress_cb
+            cancel_evt = self._cancel_event
+            live_state = self._live_state
+            live_procs: list[Any] = []
+            orig_popen = _ext_dl.Popen
+
+            def _tracked_popen(*args: Any, **kwargs: Any) -> Any:
+                proc = orig_popen(*args, **kwargs)
+                live_procs.append(proc)
+                return proc
+
+            def _emit_live() -> None:
+                if cb is None:
+                    return
+                cur_size = 0
+                for candidate in (part_path, final_path):
+                    try:
+                        if candidate.is_file():
+                            cur_size = candidate.stat().st_size
+                            break
+                    except OSError:
+                        pass
+                elapsed = max(0, int(time.monotonic() - started_at))
+                cb({
+                    "phase": "live",
+                    "has_total": False,
+                    "elapsed_str": format_duration(elapsed),
+                    "downloaded_str": format_bytes(cur_size) if cur_size > 0 else "",
+                    "filename": final_path.name,
+                    "title": title_txt,
+                })
+
+            def _monitor() -> None:
+                last_emit = time.monotonic()
+                stop_sent = False
+                while not stop_evt.wait(0.25):
+                    if cancel_evt is not None and cancel_evt.is_set() and not stop_sent:
+                        stop_sent = True
+                        if live_state is not None:
+                            live_state["stopped_saved"] = True
+                        if cb is not None:
+                            cb({
+                                "phase": "live_stopping",
+                                "has_total": False,
+                                "filename": final_path.name,
+                                "title": title_txt,
+                            })
+                        for proc in list(live_procs):
+                            _gracefully_stop_ffmpeg_proc(proc)
+                        continue
+                    if not stop_sent and (time.monotonic() - last_emit) >= 1.0:
+                        last_emit = time.monotonic()
+                        _emit_live()
+
+            if live_state is not None:
+                live_state["active"] = True
+                live_state["interrupted_current"] = False
+            _ext_dl.Popen = _tracked_popen
+            _emit_live()
+            mon_thread = threading.Thread(target=_monitor, daemon=True)
+            mon_thread.start()
+            try:
+                return super().dl(name, info, subtitle=subtitle, test=test)
+            finally:
+                stop_evt.set()
+                _ext_dl.Popen = orig_popen
+                if live_state is not None:
+                    live_state["active"] = False
         return super().dl(name, info, subtitle=subtitle, test=test)
 
     def _write_subtitles(self, info_dict: dict[str, Any], filename: str) -> Any:
@@ -1707,11 +1845,30 @@ def download_media(
     """Medyayı indirir ve ilerleme güncellemelerini progress_cb ile bildirir."""
     last_filepath = ""
     tracker = _DownloadProgressTracker(is_playlist=req.download_playlist)
+    live_state: dict[str, Any] = {
+        "active": False,
+        "stopped_saved": False,
+        "interrupted_current": False,
+    }
 
     def _progress_hook(data: dict[str, Any]) -> None:
         nonlocal last_filepath
         if cancel_event.is_set():
-            raise UserCancelledError("İptal edildi")
+            if live_state.get("stopped_saved"):
+                pass
+            elif live_state.get("active"):
+                if data.get("status") == "downloading" and not live_state.get("interrupted_current"):
+                    live_state["interrupted_current"] = True
+                    live_state["stopped_saved"] = True
+                    raw_fn = str(data.get("filename") or "")
+                    progress_cb({
+                        "phase": "live_stopping",
+                        "has_total": False,
+                        "filename": Path(raw_fn).name if raw_fn else "",
+                    })
+                    raise KeyboardInterrupt
+            else:
+                raise UserCancelledError("İptal edildi")
 
         filename = data.get("filename") or ""
         if filename and not tracker.in_subtitle:
@@ -1723,7 +1880,7 @@ def download_media(
 
     def _postprocessor_hook(data: dict[str, Any]) -> None:
         nonlocal last_filepath
-        if cancel_event.is_set():
+        if cancel_event.is_set() and not live_state.get("stopped_saved"):
             raise UserCancelledError("İptal edildi")
 
         info_dict = data.get("info_dict") or {}
@@ -1745,8 +1902,17 @@ def download_media(
     if req.download_archive and req.download_archive.strip():
         Path(req.download_archive.strip()).parent.mkdir(parents=True, exist_ok=True)
 
-    with _GuiYoutubeDL(opts, progress_tracker=tracker) as ydl:
+    with _GuiYoutubeDL(
+        opts,
+        progress_tracker=tracker,
+        live_progress_cb=progress_cb,
+        cancel_event=cancel_event,
+        live_state=live_state,
+    ) as ydl:
         ydl.download([req.url])
+
+        if subtitle_report is not None and live_state.get("stopped_saved"):
+            subtitle_report["live_stopped_saved"] = True
 
         if subtitle_report is not None and req.download_subs and not req.download_playlist:
             resolved_subs: dict[str, str] = {}

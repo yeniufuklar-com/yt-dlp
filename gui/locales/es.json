@@ -239,5 +239,13 @@
   "chk.notify": "Notificar / sonido al finalizar",
   "tip.notify": "Emite un aviso visual y sonoro cuando finaliza la descarga.",
   "notify.complete_title": "Descarga completada",
-  "notify.complete_body": "{title} se descargó correctamente."
+  "notify.complete_body": "{title} se descargó correctamente.",
+  "chk.live_from_start": "Descargar directo desde el inicio",
+  "hint.live_from_start": "(graba directos activos desde el principio)",
+  "tip.live_from_start": "Descarga transmisiones en vivo desde el primer punto disponible (--live-from-start). Sin efecto en videos normales.",
+  "preview.live_badge": " · 🔴 EN VIVO",
+  "status.live_recording": "🔴 Grabando directo (finaliza automáticamente al terminar)...",
+  "btn.stop_save_live": "Detener y guardar",
+  "status.live_stopping": "Finalizando directo y empaquetando archivo...",
+  "status.live_saved": "Directo detenido y guardado: {filename}"
 }

@@ -239,5 +239,13 @@
   "chk.notify": "Notify / chime on completion",
   "tip.notify": "Play a chime and show a desktop notification when downloads finish.",
   "notify.complete_title": "Download Complete",
-  "notify.complete_body": "{title} finished downloading."
+  "notify.complete_body": "{title} finished downloading.",
+  "chk.live_from_start": "Download live stream from start",
+  "hint.live_from_start": "(records active live streams from the beginning)",
+  "tip.live_from_start": "Downloads active live streams from the earliest available start point (--live-from-start). Has no effect on regular videos.",
+  "preview.live_badge": " · 🔴 LIVE",
+  "status.live_recording": "🔴 Recording live stream (completes automatically when ended)...",
+  "btn.stop_save_live": "Stop & Save Live",
+  "status.live_stopping": "Stopping live stream and finalizing file...",
+  "status.live_saved": "Live stream stopped and saved: {filename}"
 }

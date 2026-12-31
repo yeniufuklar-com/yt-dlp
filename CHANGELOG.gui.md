@@ -4,6 +4,13 @@ All notable changes to the **Yeni Ufuklar - YouTube İndirici** desktop GUI fork
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.1.4] - 2026-12-31
+
+### Added
+- **Live Stream From Start (`--live-from-start`):** Added `Canlı yayını baştan indir` option in **Ek Seçenekler** persisted in `config.json` and wired across downloads, queue, and history (all 15 languages).
+- **Live Stream Badge & Recording Monitor:** Active live streams now display a `🔴 CANLI` badge in the preview card and live elapsed time + file size updates (`🔴 00:42 · 18.4 MB`) during recording.
+- **Graceful Stop & Save Live (`Kaydı Bitir ve Kaydet`):** Stopping an active live recording now sends `q` to FFmpeg `stdin` (or cleanly breaks native live fragment loops via `KeyboardInterrupt`) so recorded footage up to that moment is cleanly finalized and saved as a playable file.
+
 ## [2.1.3] - 2026-12-31
 
 ### Added

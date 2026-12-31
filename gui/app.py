@@ -1340,6 +1340,12 @@ class YtDlpGuiApp:
             command=self._on_browse_cookies_file,
             width=10,
         )
+        self.btn_cookies_help = ttk.Button(
+            extra_right,
+            text="?",
+            command=self._show_cookies_file_help_dialog,
+            width=2,
+        )
         self._update_cookies_file_controls()
 
         # Satır 3: Mevcut Dosya Üzerine Yazma
@@ -1659,6 +1665,7 @@ class YtDlpGuiApp:
             self.btn_cookies_file,
             lambda: self.var_cookies_file.get().strip() or t("cookie.file_dialog_title"),
         )
+        self._add_tooltip(self.btn_cookies_help, lambda: t("cookie.help_title"))
         self._add_tooltip(self.chk_overwrite, lambda: t("tip.overwrite"))
         self._add_tooltip(self.chk_split_chapters, lambda: t("tip.split_chapters"))
         self._add_tooltip(self.chk_subfolder, lambda: t("tip.subfolder"))
@@ -3537,6 +3544,7 @@ class YtDlpGuiApp:
         self.entry_proxy.configure(state=state_normal)
         self.combo_browser.configure(state=state_combo)
         self.btn_cookies_file.configure(state=state_normal)
+        self.btn_cookies_help.configure(state=state_normal)
         if lock_inputs:
             self.combo_audio_lang.configure(state="disabled")
             self.btn_audio_lang_picker.configure(state="disabled")
@@ -3583,7 +3591,7 @@ class YtDlpGuiApp:
     def _on_browser_cookie_changed(self, _event: object | None = None) -> None:
         self._update_cookies_file_controls()
         if self._selected_browser_key() == "file" and not self.var_cookies_file.get().strip():
-            self._on_browse_cookies_file()
+            self._show_cookies_file_help_dialog()
 
     def _update_cookies_file_controls(self) -> None:
         if not hasattr(self, "btn_cookies_file"):
@@ -3597,8 +3605,74 @@ class YtDlpGuiApp:
             else:
                 self.btn_cookies_file.configure(text=t("btn.browse"))
             self.btn_cookies_file.pack(side="left", padx=(4, 0))
+            if hasattr(self, "btn_cookies_help"):
+                self.btn_cookies_help.pack(side="left", padx=(2, 0))
         else:
             self.btn_cookies_file.pack_forget()
+            if hasattr(self, "btn_cookies_help"):
+                self.btn_cookies_help.pack_forget()
+
+    def _show_cookies_file_help_dialog(self) -> None:
+        win = tk.Toplevel(self.root)
+        win.transient(self.root)
+        win.grab_set()
+        win.title(t("cookie.help_title"))
+        win.configure(bg=BG_WINDOW)
+        win.geometry("620x390")
+        win.minsize(480, 320)
+        win.columnconfigure(0, weight=1)
+        win.rowconfigure(0, weight=1)
+
+        card = ttk.Frame(win, style="Card.TFrame", padding=12)
+        card.grid(row=0, column=0, sticky="nsew", padx=12, pady=(12, 6))
+        card.columnconfigure(0, weight=1)
+        card.rowconfigure(0, weight=1)
+
+        txt = tk.Text(
+            card,
+            wrap="word",
+            font=self.font_body,
+            bg=BG_CARD,
+            fg=TEXT_PRIMARY,
+            relief="flat",
+            padx=12,
+            pady=10,
+        )
+        txt.grid(row=0, column=0, sticky="nsew")
+        scroll = ttk.Scrollbar(card, orient="vertical", command=txt.yview)
+        scroll.grid(row=0, column=1, sticky="ns")
+        txt.configure(yscrollcommand=scroll.set)
+
+        txt.tag_configure("h1", font=(self.ui_font_name, 11, "bold"), foreground=ACCENT_BLUE, spacing3=6)
+        txt.tag_configure("rtl", justify="right")
+        rtl_tag = ("rtl",) if is_rtl() else ()
+
+        lines = t("cookie.help_body").splitlines()
+        for idx, line in enumerate(lines):
+            tags = (("h1",) + rtl_tag) if idx == 0 else rtl_tag
+            txt.insert("end", line + "\n", tags)
+        txt.configure(state="disabled")
+
+        btn_bar = ttk.Frame(win, style="App.TFrame", padding=(12, 4, 12, 12))
+        btn_bar.grid(row=1, column=0, sticky="ew")
+
+        def _select_file() -> None:
+            win.destroy()
+            self._on_browse_cookies_file()
+
+        ttk.Button(
+            btn_bar,
+            text=t("dialog.close"),
+            style="Secondary.TButton",
+            command=win.destroy,
+        ).pack(side="right")
+        ttk.Button(
+            btn_bar,
+            text=t("cookie.help_btn_select"),
+            style="Primary.TButton",
+            command=_select_file,
+        ).pack(side="right", padx=(0, 8))
+        win.bind("<Escape>", lambda _e: win.destroy())
 
     def _on_browse_cookies_file(self) -> None:
         current = self.var_cookies_file.get().strip()

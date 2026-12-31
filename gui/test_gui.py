@@ -1938,6 +1938,17 @@ class UpdaterTests(unittest.TestCase):
         self.assertIn("bot", msg_bot.lower())
         self.assertIn("cookies.txt", msg_bot)
 
+        # Verify cookie help popup keys exist in tr and en
+        for lang_code in ("tr", "en"):
+            locale_data = json.loads(
+                (Path(__file__).resolve().parent / "locales" / f"{lang_code}.json").read_text(encoding="utf-8")
+            )
+            self.assertTrue(locale_data.get("cookie.help_title", "").strip())
+            self.assertTrue(locale_data.get("cookie.help_btn_select", "").strip())
+            help_body = locale_data.get("cookie.help_body", "")
+            self.assertIn("Get cookies.txt LOCALLY", help_body)
+            self.assertIn("robots.txt", help_body)
+
 
 if __name__ == "__main__":
     unittest.main()

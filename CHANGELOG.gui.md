@@ -4,6 +4,11 @@ All notable changes to the **Yeni Ufuklar - YouTube İndirici** desktop GUI fork
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.1.3] - 2026-12-31
+
+### Added
+- **`cookies.txt` 5-Step Help Popup & `?` Button:** Selecting `cookies.txt Dosyası` without an existing file now opens a 5-step localized guide popup (all 15 languages) with a direct **Select File...** button; a compact **`?`** button remains beside the file button to reopen the guide anytime.
+
 ## [2.1.2] - 2026-12-31
 
 ### Changed
